@@ -48,6 +48,11 @@ def _value(obj: Any, *names: str, default: Any = None) -> Any:
     return default
 
 
+def _is_not_found(exc: Exception) -> bool:
+    text = f"{type(exc).__name__}: {exc}".lower()
+    return any(token in text for token in ("not found", "not exist", "no such", "404"))
+
+
 def _classify(exc: Exception) -> NacosRegistrationError:
     text = f"{type(exc).__name__}: {exc}".lower()
     if any(token in text for token in ("auth", "login", "unauthorized", "forbidden", "401", "403")):
@@ -97,6 +102,8 @@ class SdkNacosAiClient:
 
             detail = await service.get_mcp_server(GetMcpServerParam(mcp_name=name, version=version))
         except Exception as exc:  # noqa: BLE001
+            if _is_not_found(exc):
+                return None
             raise _classify(exc) from exc
         if detail is None:
             return None
