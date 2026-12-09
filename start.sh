@@ -18,11 +18,11 @@ ENV_FILE="${SERVICE_ROOT}/.env.${1:-local}"
 test -f "${ENV_FILE}" || { echo "Required environment file is missing; restore the tracked template and inject credentials." >&2; exit 1; }
 # Pydantic loads dotenv without executing it as shell code. Process env has higher priority.
 cd "${SERVICE_ROOT}"
-export APP__ENV="${1:-local}"
+export APP_ENV="${1:-local}"
 mapfile -t LISTENER < <(PYTHONPATH="${SERVICE_ROOT}/src" "${VENV_PYTHON}" -c \
   'from app.core.config import load_settings; s=load_settings(); print(s.server.host); print(s.server.port)')
 [ "${#LISTENER[@]}" -eq 2 ] || { echo "Invalid environment configuration." >&2; exit 1; }
-setsid env -u PYTHONPATH -u VIRTUAL_ENV MCP_PLATFORM_MANAGED_ROOT="${SERVICE_ROOT}" \
+setsid env -u PYTHONPATH -u VIRTUAL_ENV MCP_TEMPLATE_MANAGED_ROOT="${SERVICE_ROOT}" \
   uv run --project "${SERVICE_ROOT}" --config-file "${UV_CONFIG}" --no-sync --no-python-downloads \
   uvicorn app.main:app --app-dir "${SERVICE_ROOT}/src" --host "${LISTENER[0]}" --port "${LISTENER[1]}" \
   >>"${PROCESS_LOG_FILE}" 2>&1 < /dev/null 9>&- &

@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from app.core.config import NacosSettings
+from app.core.config import Settings
 from app.core.nacos.contract import ServerDefinition, ToolSpec
 from app.core.nacos.errors import NacosConfigError, NacosConflictError
 from app.core.nacos.registry import NacosRegistry
@@ -20,15 +20,16 @@ TOOL = ToolSpec(
 
 def settings(**overrides):
     values = {
-        "enabled": True,
-        "server_addr": "10.0.0.10:8848",
-        "username": "registrar",
-        "password": "secret",
-        "public_host": "10.0.0.20",
-        "public_port": 18082,
+        "nacos_enabled": True,
+        "nacos_server_addr": "10.0.0.10:8848",
+        "nacos_username": "registrar",
+        "nacos_password": "secret",
+        "nacos_public_host": "10.0.0.20",
+        "nacos_public_port": 18082,
+        "mcp_allowed_hosts": ["127.0.0.1:*", "10.0.0.20:18082"],
     }
     values.update(overrides)
-    return NacosSettings(**values)
+    return Settings(**values)
 
 
 class FakeClient:
@@ -99,7 +100,7 @@ def test_conflicting_contract_fails_without_registering_endpoint():
 def test_incomplete_configuration_fails_before_client_creation():
     created = []
     instance = NacosRegistry(
-        settings=NacosSettings(enabled=True),
+        settings=Settings(nacos_enabled=True),
         service_name="demo-tools",
         service_version="1.0.0",
         description="demo tools",
@@ -108,12 +109,12 @@ def test_incomplete_configuration_fails_before_client_creation():
     )
     with pytest.raises(NacosConfigError) as error:
         asyncio.run(instance.start())
-    assert "NACOS__SERVER_ADDR" in str(error.value)
+    assert "NACOS_SERVER_ADDR" in str(error.value)
     assert created == []
 
 
 def test_disabled_registry_does_nothing():
     client = FakeClient()
-    asyncio.run(registry(client, enabled=False).start())
+    asyncio.run(registry(client, nacos_enabled=False).start())
     assert client.released == []
     assert client.endpoints == []

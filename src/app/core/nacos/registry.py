@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 
-from app.core.config import NacosSettings
+from app.core.config import Settings, nacos_problems
 from app.core.nacos.client import NacosAiClient, build_nacos_client
 from app.core.nacos.contract import ToolSpec, contracts_match, describe_contract_difference
 from app.core.nacos.errors import (
@@ -18,7 +18,7 @@ from app.core.nacos.errors import (
 logger = logging.getLogger(__name__)
 
 ToolProvider = Callable[[], Awaitable[Sequence[ToolSpec]]]
-ClientFactory = Callable[[NacosSettings], NacosAiClient]
+ClientFactory = Callable[[Settings], NacosAiClient]
 
 
 def _protocols_compatible(existing: str) -> bool:
@@ -32,7 +32,7 @@ class NacosRegistry:
     def __init__(
         self,
         *,
-        settings: NacosSettings,
+        settings: Settings,
         service_name: str,
         service_version: str,
         description: str,
@@ -49,9 +49,9 @@ class NacosRegistry:
         self.tools: tuple[ToolSpec, ...] = ()
 
     async def start(self) -> None:
-        if not self._settings.enabled:
+        if not self._settings.nacos_enabled:
             return
-        problems = self._settings.problems()
+        problems = nacos_problems(self._settings)
         if problems:
             raise NacosConfigError("配置不完整：" + "；".join(problems))
 
@@ -80,8 +80,8 @@ class NacosRegistry:
             await client.register_endpoint(
                 self._service_name,
                 self._service_version,
-                self._settings.public_host.strip(),
-                self._settings.public_port,
+                self._settings.nacos_public_host.strip(),
+                self._settings.nacos_endpoint_port,
             )
         except Exception as exc:
             await self._safe_shutdown(client)
@@ -96,8 +96,8 @@ class NacosRegistry:
             "Nacos registration ready: service=%s version=%s endpoint=%s:%s tools=%d",
             self._service_name,
             self._service_version,
-            self._settings.public_host,
-            self._settings.public_port,
+            self._settings.nacos_public_host,
+            self._settings.nacos_endpoint_port,
             len(self.tools),
         )
 

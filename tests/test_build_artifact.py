@@ -13,13 +13,13 @@ spec.loader.exec_module(builder)
 
 def test_real_source_artifact_is_complete_and_has_no_independent_services():
     files = builder.release_files(ROOT)
-    assert "src/app/modules/pdf/templates/default-report.html" in files
+    assert "src/app/modules/demo/mcp.py" in files
+    assert "src/app/core/nacos/registry.py" in files
     assert "windows/start.ps1" in files
     assert "windows/process-job.cs" in files
     assert all(f".env.{environment}" in files for environment in ("local", "test", "production"))
     assert not any(name.endswith('.local.local') for name in files)
-    assert "src/app/modules/excel/tools/content_to_excel.py" in files
-    assert "src/app/modules/pdf/pdf_generation_service.py" in files
+    assert not any(name.startswith("src/app/modules/excel") or name.startswith("src/app/modules/pdf") for name in files)
     assert not any("tests" in Path(name).parts for name in files)
     assert not any("mcp-services" in name or ".runtime" in name or ".venv" in name for name in files)
     assert not (ROOT / "src/mcp-services").exists()

@@ -22,8 +22,8 @@ from app.core.nacos.client import build_nacos_client  # noqa: E402
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Verify a Nacos-registered MCP service")
-    parser.add_argument("--env", default=os.environ.get("APP__ENV", "test"), choices=["local", "test", "production"])
-    parser.add_argument("--service", default=None, help="MCP service name; defaults to APP__SERVICE_NAME")
+    parser.add_argument("--env", default=os.environ.get("APP_ENV", "test"), choices=["local", "test", "production"])
+    parser.add_argument("--service", default=None, help="MCP service name; defaults to APP_SERVICE_NAME")
     parser.add_argument("--version", required=True, help="Exact definition version")
     parser.add_argument("--tool", required=True, help="Tool name to call")
     parser.add_argument("--args", default="{}", help="Tool arguments as JSON")
@@ -33,13 +33,13 @@ def parse_args() -> argparse.Namespace:
 
 
 async def verify(args: argparse.Namespace) -> int:
-    os.environ["APP__ENV"] = args.env
+    os.environ["APP_ENV"] = args.env
     settings = load_settings()
-    if not settings.nacos.enabled:
-        print("[失败:nacos-config] NACOS__ENABLED=false；请选择 test/production 环境或先启用注册。", file=sys.stderr)
+    if not settings.nacos_enabled:
+        print("[失败:nacos-config] NACOS_ENABLED=false；请选择 test/production 环境或先启用注册。", file=sys.stderr)
         return 2
-    service = args.service or settings.app.service_name
-    client = build_nacos_client(settings.nacos)
+    service = args.service or settings.app_service_name
+    client = build_nacos_client(settings)
     try:
         definition = await client.get_mcp_server(service, args.version)
         if definition is None:
@@ -57,8 +57,8 @@ async def verify(args: argparse.Namespace) -> int:
         url = f"http://{endpoint.address}:{endpoint.port}{args.path}"
         print(f"[端点] {url}")
         headers = {}
-        if settings.security.bearer_token:
-            headers["Authorization"] = f"Bearer {settings.security.bearer_token.get_secret_value()}"
+        if settings.bearer_token_value:
+            headers["Authorization"] = f"Bearer {settings.bearer_token_value}"
         arguments = json.loads(args.args)
         async with httpx.AsyncClient(headers=headers, trust_env=False, timeout=15) as http_client:
             async with streamable_http_client(url, http_client=http_client) as (read, write, _):

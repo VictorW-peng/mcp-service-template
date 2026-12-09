@@ -1,1 +1,1 @@
-"""MCP service platform backend package."""
+"""Single-process MCP service template."""

@@ -1,1 +1,1 @@
-"""Feature modules for the independent MCP controller."""
+"""Business modules; each one registers its tools explicitly."""

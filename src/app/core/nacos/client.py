@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Protocol, Sequence
 
-from app.core.config import NacosSettings
+from app.core.config import Settings
 from app.core.nacos.contract import Endpoint, ServerDefinition, ToolSpec
 from app.core.nacos.errors import (
     NacosAuthError,
@@ -67,7 +67,7 @@ def _classify(exc: Exception) -> NacosRegistrationError:
 class SdkNacosAiClient:
     """NacosAIService-backed client. Construction never touches the network."""
 
-    def __init__(self, settings: NacosSettings) -> None:
+    def __init__(self, settings: Settings) -> None:
         self._settings = settings
         self._service = None
 
@@ -80,14 +80,14 @@ class SdkNacosAiClient:
 
             builder = (
                 ClientConfigBuilder()
-                .server_address(self._settings.server_addr)
-                .namespace_id(self._settings.namespace)
-                .grpc_config(GRPCConfig(grpc_timeout=int(self._settings.timeout_seconds * 1000)))
+                .server_address(self._settings.nacos_server_addr)
+                .namespace_id(self._settings.nacos_namespace)
+                .grpc_config(GRPCConfig(grpc_timeout=int(self._settings.nacos_timeout_seconds * 1000)))
             )
-            if self._settings.username:
-                builder = builder.username(self._settings.username)
-            if self._settings.password_value:
-                builder = builder.password(self._settings.password_value)
+            if self._settings.nacos_username:
+                builder = builder.username(self._settings.nacos_username)
+            if self._settings.nacos_password_value:
+                builder = builder.password(self._settings.nacos_password_value)
             self._service = await NacosAIService.create_ai_service(builder.build())
         except NacosRegistrationError:
             raise
@@ -189,5 +189,5 @@ class SdkNacosAiClient:
             logger.warning("Nacos AI client shutdown failed: %s", type(exc).__name__)
 
 
-def build_nacos_client(settings: NacosSettings) -> NacosAiClient:
+def build_nacos_client(settings: Settings) -> NacosAiClient:
     return SdkNacosAiClient(settings)

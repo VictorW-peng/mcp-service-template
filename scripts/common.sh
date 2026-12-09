@@ -30,7 +30,7 @@ managed_process() {
   local process_pid="$1"
   process_alive "${process_pid}" || return 1
   test -r "/proc/${process_pid}/environ" || return 1
-  tr '\0' '\n' < "/proc/${process_pid}/environ" | grep -Fx "MCP_PLATFORM_MANAGED_ROOT=${SERVICE_ROOT}" >/dev/null || return 1
+  tr '\0' '\n' < "/proc/${process_pid}/environ" | grep -Fx "MCP_TEMPLATE_MANAGED_ROOT=${SERVICE_ROOT}" >/dev/null || return 1
   test "$(ps -o sid= -p "${process_pid}" | tr -d '[:space:]')" = "${process_pid}"
 }
 

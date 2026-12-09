@@ -1,109 +1,124 @@
-"""One application configuration; process environment overrides the selected dotenv."""
+"""One flat application configuration; each field maps 1:1 to an environment variable."""
 
+import fnmatch
 import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from app.core.client_config import DifyFilesConfig, MinioConfig
-from app.modules.excel.config import ExcelProcessorSettings
-from app.modules.pdf.config import PdfProcessorSettings
 
 SERVICE_ROOT = Path(__file__).resolve().parents[3]
 
-
-class AppSettings(BaseModel):
-    env: Literal["local", "test", "production"] = "local"
-    service_name: str = "python-mcp-template"
-    service_version: str = "0.1.0"
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
-class ServerSettings(BaseModel):
-    host: str = "127.0.0.1"
-    port: int = Field(default=18082, ge=1, le=65535)
+def is_loopback(host: str) -> bool:
+    return host.strip().lower() in LOOPBACK_HOSTS
 
 
-class McpSettings(BaseModel):
-    allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1:*", "localhost:*"])
-    allowed_origins: list[str] = Field(default_factory=list)
-
-
-class SecuritySettings(BaseModel):
-    bearer_token: SecretStr | None = None
-
-
-class NacosSettings(BaseModel):
-    """Nacos registration settings; empty values are reported at startup, not during import."""
-
-    enabled: bool = False
-    server_addr: str = ""
-    namespace: str = "public"
-    username: str = ""
-    password: SecretStr | None = None
-    public_host: str = ""
-    public_port: int = Field(default=18082, ge=1, le=65535)
-    required: bool = False
-    timeout_seconds: float = Field(default=5.0, gt=0)
-
-    @property
-    def password_value(self) -> str:
-        return self.password.get_secret_value() if self.password else ""
-
-    def problems(self) -> list[str]:
-        """Return configuration problems that block registration, in a stable order."""
-        if not self.enabled:
-            return []
-        problems = []
-        for name, value in (
-            ("NACOS__SERVER_ADDR", self.server_addr),
-            ("NACOS__USERNAME", self.username),
-            ("NACOS__PASSWORD", self.password_value),
-            ("NACOS__PUBLIC_HOST", self.public_host),
-        ):
-            if not value.strip():
-                problems.append(f"缺少 {name}")
-        if self.public_host.strip().lower() in {"127.0.0.1", "localhost", "::1"}:
-            problems.append("NACOS__PUBLIC_HOST 不能是回环地址")
-        return problems
-
-
-class ObservabilitySettings(BaseModel):
-    metrics_namespace: str = Field(default="python_mcp_template", pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$")
-    log_level: str = "INFO"
+def nacos_problems(settings: "Settings") -> list[str]:
+    """Return configuration problems that block registration, in a stable order."""
+    if not settings.nacos_enabled:
+        return []
+    problems = []
+    for name, value in (
+        ("NACOS_SERVER_ADDR", settings.nacos_server_addr),
+        ("NACOS_USERNAME", settings.nacos_username),
+        ("NACOS_PASSWORD", settings.nacos_password_value),
+        ("NACOS_PUBLIC_HOST", settings.nacos_public_host),
+    ):
+        if not value.strip():
+            problems.append(f"缺少 {name}")
+    if is_loopback(settings.nacos_public_host):
+        problems.append("NACOS_PUBLIC_HOST 不能是回环地址")
+    return problems
 
 
 class Settings(BaseSettings):
+    """Every setting is one environment variable with the same name in upper case."""
+
     model_config = SettingsConfigDict(
-        env_file=None, env_file_encoding="utf-8", env_nested_delimiter="__",
-        case_sensitive=False, extra="ignore",
+        env_file=None,
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        case_sensitive=False,
+        extra="ignore",
     )
-    app: AppSettings = Field(default_factory=AppSettings)
-    server: ServerSettings = Field(default_factory=ServerSettings)
-    mcp: McpSettings = Field(default_factory=McpSettings)
-    security: SecuritySettings = Field(default_factory=SecuritySettings)
-    nacos: NacosSettings = Field(default_factory=NacosSettings)
-    dify_files: DifyFilesConfig = Field(default_factory=DifyFilesConfig)
-    minio: MinioConfig = Field(default_factory=MinioConfig)
-    excel: ExcelProcessorSettings = Field(default_factory=ExcelProcessorSettings)
-    pdf: PdfProcessorSettings = Field(default_factory=PdfProcessorSettings)
-    observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
+
+    app_env: Literal["local", "test", "production"] = "local"
+    app_service_name: str = "python-mcp-template"
+    app_service_version: str = "0.2.0"
+
+    server_host: str = "127.0.0.1"
+    server_port: int = Field(default=18082, ge=1, le=65535)
+
+    mcp_allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1:*", "localhost:*"])
+    mcp_allowed_origins: list[str] = Field(default_factory=list)
+
+    security_bearer_token: SecretStr | None = None
+
+    demo_max_items: int = Field(default=50, ge=1, le=1000)
+
+    observability_log_level: str = "INFO"
+    observability_metrics_namespace: str = Field(
+        default="python_mcp_template", pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$"
+    )
+
+    nacos_enabled: bool = False
+    nacos_server_addr: str = ""
+    nacos_namespace: str = "public"
+    nacos_username: str = ""
+    nacos_password: SecretStr | None = None
+    nacos_public_host: str = ""
+    nacos_public_port: int | None = Field(default=None, ge=1, le=65535)
+    nacos_required: bool = False
+    nacos_timeout_seconds: float = Field(default=5.0, gt=0)
+
+    @property
+    def bearer_token_value(self) -> str | None:
+        token = self.security_bearer_token
+        if token is None or not token.get_secret_value().strip():
+            return None
+        return token.get_secret_value()
+
+    @property
+    def nacos_password_value(self) -> str:
+        return self.nacos_password.get_secret_value() if self.nacos_password else ""
+
+    @property
+    def nacos_endpoint_port(self) -> int:
+        """Port advertised to Nacos: PUBLIC_PORT when set, otherwise the listening port."""
+        return self.nacos_public_port or self.server_port
 
     @model_validator(mode="after")
-    def require_auth_for_nonlocal_access(self) -> "Settings":
-        token = self.security.bearer_token
-        authenticated = token is not None and bool(token.get_secret_value().strip())
-        if not authenticated and (self.app.env != "local" or self.server.host not in {"127.0.0.1", "localhost", "::1"}):
-            raise ValueError("SECURITY__BEARER_TOKEN is required in test/production or for non-loopback binding")
+    def enforce_access_rules(self) -> "Settings":
+        if self.bearer_token_value is None and (
+            self.app_env != "local" or self.server_host not in LOOPBACK_HOSTS
+        ):
+            raise ValueError(
+                "SECURITY_BEARER_TOKEN is required in test/production or for non-loopback binding"
+            )
+        advertised_host = self.nacos_public_host.strip().lower()
+        # A loopback host is rejected by nacos_problems() with a dedicated message.
+        if self.nacos_enabled and advertised_host and not is_loopback(advertised_host):
+            advertised = f"{advertised_host}:{self.nacos_endpoint_port}"
+            if not any(
+                fnmatch.fnmatchcase(advertised, pattern.lower())
+                for pattern in self.mcp_allowed_hosts
+            ):
+                raise ValueError(
+                    f"MCP_ALLOWED_HOSTS must cover the registered endpoint {advertised}; "
+                    "add the host:port pattern or fix NACOS_PUBLIC_HOST / NACOS_PUBLIC_PORT"
+                )
         return self
 
 
 def load_settings() -> Settings:
-    environment = os.environ.get("APP__ENV", "local")
+    environment = os.environ.get("APP_ENV", "local")
     if environment not in {"local", "test", "production"}:
-        raise ValueError("APP__ENV must be local, test or production")
+        raise ValueError("APP_ENV must be local, test or production")
     settings = Settings(_env_file=SERVICE_ROOT / f".env.{environment}")
-    if settings.app.env != environment:
-        raise ValueError("APP__ENV does not match the selected environment file")
+    if settings.app_env != environment:
+        raise ValueError("APP_ENV does not match the selected environment file")
     return settings

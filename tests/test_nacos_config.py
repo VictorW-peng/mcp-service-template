@@ -1,43 +1,46 @@
-from app.core.config import NacosSettings, Settings
+from app.core.config import Settings, nacos_problems
 
 
 def enabled(**overrides):
     values = {
-        "enabled": True,
-        "server_addr": "10.0.0.10:8848",
-        "username": "registrar",
-        "password": "secret",
-        "public_host": "10.0.0.20",
+        "nacos_enabled": True,
+        "nacos_server_addr": "10.0.0.10:8848",
+        "nacos_username": "registrar",
+        "nacos_password": "secret",
+        "nacos_public_host": "10.0.0.20",
+        "mcp_allowed_hosts": ["127.0.0.1:*", "10.0.0.20:*"],
     }
     values.update(overrides)
-    return NacosSettings(**values)
+    return Settings(**values)
 
 
 def test_nacos_is_disabled_by_default():
-    assert Settings().nacos.enabled is False
-    assert Settings().nacos.problems() == []
+    assert Settings().nacos_enabled is False
+    assert nacos_problems(Settings()) == []
 
 
 def test_disabled_settings_never_report_problems():
-    assert NacosSettings(enabled=False).problems() == []
+    assert nacos_problems(Settings(nacos_enabled=False)) == []
 
 
 def test_enabled_settings_report_every_missing_field():
-    problems = NacosSettings(enabled=True).problems()
-    assert any("NACOS__SERVER_ADDR" in item for item in problems)
-    assert any("NACOS__USERNAME" in item for item in problems)
-    assert any("NACOS__PASSWORD" in item for item in problems)
-    assert any("NACOS__PUBLIC_HOST" in item for item in problems)
+    problems = nacos_problems(Settings(nacos_enabled=True))
+    assert any("NACOS_SERVER_ADDR" in item for item in problems)
+    assert any("NACOS_USERNAME" in item for item in problems)
+    assert any("NACOS_PASSWORD" in item for item in problems)
+    assert any("NACOS_PUBLIC_HOST" in item for item in problems)
 
 
 def test_loopback_public_host_is_rejected():
     for host in ("127.0.0.1", "localhost", "::1"):
-        problems = enabled(public_host=host).problems()
+        problems = nacos_problems(
+            enabled(nacos_public_host=host, mcp_allowed_hosts=["127.0.0.1:*", "localhost:*"])
+        )
         assert any("回环" in item for item in problems)
 
 
 def test_complete_settings_have_no_problems():
-    assert enabled().problems() == []
+    assert nacos_problems(enabled()) == []
 
 
 def test_password_is_secret_in_repr():

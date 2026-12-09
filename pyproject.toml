@@ -1,7 +1,7 @@
 [project]
 name = "python-mcp-template"
-version = "0.1.0"
-description = "Single-process Excel and PDF MCP service"
+version = "0.2.0"
+description = "Single-process MCP service template registered with Nacos"
 requires-python = ">=3.13"
 dependencies = [
   "fastapi>=0.116.0,<1.0.0",
@@ -13,17 +13,6 @@ dependencies = [
   "mcp>=1.28.1,<2.0.0",
   "nacos-sdk-python==3.2.0",
   "grpcio>=1.67.1,<2.0.0",
-  "defusedxml>=0.7,<1.0",
-  "openpyxl>=3.1,<4.0",
-  "minio>=7.2,<8.0",
-  "argon2-cffi-bindings<25",
-  "bleach>=6.2,<7.0",
-  "jinja2>=3.1,<4.0",
-  "markdown>=3.8,<4.0",
-  "pillow<12.3",
-  "PyMuPDF==1.26.0",
-  "reportlab>=4.4,<5.0",
-  "xhtml2pdf>=0.2.17,<0.3",
 ]
 
 [dependency-groups]
