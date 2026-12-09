@@ -22,7 +22,7 @@ Windows 状态与日志位于 `.runtime/windows/`。启停支持 local、test；
 
 工具链为 Python 3.13、uv；使用现有 pyproject.toml、uv.lock 与受控源，按冻结的带哈希导出同步依赖。Windows 默认虚拟环境 `.venv-windows/`，与 Linux `.venv/` 分开；不复制跨系统虚拟环境。
 
-Excel/PDF 仍共用一个虚拟环境与入口；本地运行需先准备项目 .env.local。build 复用原白名单打包器，携带 Windows 脚本与 PDF 运行模板，排除真实配置和运行状态。真实 Dify/MinIO 接口需另行验收。
+本地运行需先准备项目 .env.local。build 复用白名单打包器，携带 Windows 脚本与 docs/，排除真实配置和运行状态。真实 Nacos 联调需另行验收。
 
 common.ps1、project.ps1、worker.ps1、process-job.cs 为内部实现；日常只调用操作入口。Windows 安装/构建成功不代替真实依赖、目标部署或公司环境验收。
 

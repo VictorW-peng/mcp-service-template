@@ -33,4 +33,4 @@ if [ -d "${SERVICE_ROOT}/wheels" ]; then
 fi
 uv pip sync --config-file "${UV_CONFIG}" --python "${VENV_PYTHON}" --no-python-downloads \
   "${SYNC_ARGS[@]}"
-echo "MCP service dependencies installed. Excel and PDF use the same project environment."
+echo "MCP service dependencies installed."

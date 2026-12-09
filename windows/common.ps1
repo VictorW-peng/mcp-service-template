@@ -135,7 +135,7 @@ function Get-OwnedProcess($State) {
 function Assert-Stopped {
     if (Test-Path -LiteralPath $script:StatePath) { throw 'Windows process record exists; run windows/stop.ps1 first.' }
     # Linux and legacy Windows entrypoints have separate records. Do not mutate their state.
-    foreach ($name in @('dev.pid', 'backend.pid', 'service.pid', 'python-mcp-template.pid', 'dev.windows.json')) {
+    foreach ($name in @('python-mcp-template.pid')) {
         if (Test-Path -LiteralPath (Join-Path $script:Root ".runtime/$name")) {
             throw 'A Linux or legacy service record exists; stop it using its original entrypoint first.'
         }
@@ -254,7 +254,7 @@ function Write-Manifest([string]$Directory, [string]$Name = 'MANIFEST.sha256') {
     Write-Utf8 (Join-Path $directoryPath $Name) (($lines -join "`n") + "`n")
 }
 
-function Invoke-WindowsAction([string]$Action, [string]$Environment = 'local', [string]$Mode = 'http', [switch]$CheckRegistry) {
+function Invoke-WindowsAction([string]$Action, [string]$Environment = 'local', [switch]$CheckRegistry) {
     $lock = Enter-ControlLock
     $originalDirectory = Get-Location
     # Dotenv/UV/Python changes belong to this invocation, including when called from an interactive shell.
@@ -270,7 +270,7 @@ function Invoke-WindowsAction([string]$Action, [string]$Environment = 'local', [
             if (-not (Test-Path -LiteralPath $shell)) { $shell = Join-Path $PSHOME 'pwsh.exe' }
             Invoke-Tool $shell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $contracts)
         }
-        Invoke-ProjectAction $Action $Environment $Mode -CheckRegistry:$CheckRegistry
+        Invoke-ProjectAction $Action $Environment -CheckRegistry:$CheckRegistry
     } finally {
         Set-Location -LiteralPath $originalDirectory.Path
         Get-ChildItem Env: | Where-Object { -not $before.ContainsKey($_.Name) } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
