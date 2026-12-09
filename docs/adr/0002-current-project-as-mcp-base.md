@@ -1,6 +1,6 @@
 # 当前工程直接作为 MCP 开发底座，不派生新工程
 
-**Status**: accepted
+**Status**: accepted；其中「Excel/PDF 保留为参考」这一段已被 [ADR-0004](0004-template-ships-no-business-modules.md) supersede
 
 当前工程已经有单入口、FastMCP + streamable-http 的 /mcp 端点、Bearer 鉴权、AppResources 生命周期、三环境配置、Windows 启停脚本、151 项测试和白名单构建。为了接 Nacos 再派生一个最小工程，会复制这些能力并长期维护两份脚本和依赖锁，收益只是少几个业务模块。
 
