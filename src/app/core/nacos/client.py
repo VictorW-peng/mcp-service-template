@@ -70,7 +70,8 @@ class SdkNacosAiClient:
         if self._service is not None:
             return self._service
         try:
-            from v2.nacos import ClientConfigBuilder, GRPCConfig, NacosAIService
+            from v2.nacos import ClientConfigBuilder, GRPCConfig
+            from v2.nacos.ai.nacos_ai_service import NacosAIService
 
             builder = (
                 ClientConfigBuilder()
@@ -92,7 +93,7 @@ class SdkNacosAiClient:
     async def get_mcp_server(self, name: str, version: str) -> ServerDefinition | None:
         service = await self._ai()
         try:
-            from v2.nacos.ai.model.ai_param import GetMcpServerParam
+            from v2.nacos.ai.nacos_ai_service import GetMcpServerParam
 
             detail = await service.get_mcp_server(GetMcpServerParam(mcp_name=name, version=version))
         except Exception as exc:  # noqa: BLE001
@@ -129,7 +130,7 @@ class SdkNacosAiClient:
     ) -> None:
         service = await self._ai()
         try:
-            from v2.nacos.ai.model.ai_param import ReleaseMcpServerParam
+            from v2.nacos.ai.nacos_ai_service import ReleaseMcpServerParam
             from v2.nacos.ai.model.mcp.mcp import (
                 McpServerBasicInfo,
                 McpToolSpecification,
@@ -161,7 +162,7 @@ class SdkNacosAiClient:
     async def register_endpoint(self, name: str, version: str, address: str, port: int) -> None:
         service = await self._ai()
         try:
-            from v2.nacos.ai.model.ai_param import RegisterMcpServerEndpointParam
+            from v2.nacos.ai.nacos_ai_service import RegisterMcpServerEndpointParam
 
             await service.register_mcp_server_endpoint(
                 RegisterMcpServerEndpointParam(
