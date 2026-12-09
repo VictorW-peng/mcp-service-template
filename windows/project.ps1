@@ -1,6 +1,6 @@
 function Get-PythonEnvironment {
     $script:Venv = Join-Path $script:Root '.venv-windows'
-    # An explicit environment outside the source tree is allowed, but may never be cleaned by these scripts.
+    # The virtual environment must stay inside this program and must never be a link or junction.
     if (Test-Path -LiteralPath $script:Venv) {
         if ((Get-Item -LiteralPath $script:Venv -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Refusing a linked virtual environment.' }
     }

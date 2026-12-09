@@ -69,13 +69,13 @@ class NacosRegistry:
             elif not _protocols_compatible(existing.protocol):
                 raise NacosConflictError(
                     f"版本 {self._service_version} 已存在，协议为 {existing.protocol}；"
-                    "请提升 APP__SERVICE_VERSION 或恢复原协议"
+                    "请提升 APP_SERVICE_VERSION 或恢复原协议"
                 )
             elif not contracts_match(existing.tools, self.tools):
                 raise NacosConflictError(
                     f"版本 {self._service_version} 已存在且工具契约不一致："
                     f"{describe_contract_difference(existing.tools, self.tools)}；"
-                    "请提升 APP__SERVICE_VERSION"
+                    "请提升 APP_SERVICE_VERSION"
                 )
             await client.register_endpoint(
                 self._service_name,
