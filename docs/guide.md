@@ -1,6 +1,6 @@
 # Python MCP Template
 
-单进程的 Excel/PDF MCP 服务，与 Java + React、Python + React 两套 Web 工程并列独立运行，不包含 React。一个 ASGI 应用、一个 /mcp 入口、一套依赖和配置。
+单进程 MCP 服务模板：一个 ASGI 应用、一个 /mcp 入口、一套依赖和配置，启动时把工具契约与运行端点登记到 Nacos。模板只带 `modules/demo/` 一个示例模块，业务模块由派生工程自己新增。
 
 ## 代码结构
 
@@ -8,51 +8,41 @@
 python-mcp-template/
   src/app/
     main.py                 唯一 ASGI 入口
-    core/                   统一配置、鉴权、生命周期与应用装配
-    clients/                共享 Dify、MinIO 客户端
+    core/
+      application.py        应用装配与 lifespan
+      config.py             全部配置字段，字段名即环境变量名
+      resources.py          共享资源生命周期与就绪状态
+      security.py           入口鉴权与请求 ID
+      nacos/                注册编排、SDK 适配、契约比较、失败分类
     modules/
-      excel/
-        mcp.py              Excel 工具注册
+      demo/
+        mcp.py              工具注册
         schemas.py          输入输出模型
-        service.py          业务编排
-        tools/              各工具的参数适配
-        workbook_*.py       工作簿读取、创建、写入等实现
-      pdf/
-        mcp.py              PDF 工具注册
-        schemas/            按文本、内容、生成拆分的模型
-        service.py          PDF 服务装配
-        tools/              各工具的参数适配
-        pdf_*.py            提取、生成及安全渲染实现
-        templates/          受批准的 PDF 模板
+        service.py          业务逻辑
+        errors.py           错误码
     observability/          日志和指标
-  tests/                    统一测试，含 Excel/PDF 业务和 MCP 协议测试
-  scripts/                  生命周期公共函数及源码打包器
+  tests/                    单元、装配与 MCP 协议测试
+  scripts/                  生命周期公共函数、打包器、Nacos 验收脚本
+  windows/                  Windows 原生入口
   docs/                     结构、迁移与开发约定
-  pyproject.toml            唯一依赖声明
-  uv.lock                   唯一版本与哈希锁文件
-  uv.toml                   唯一依赖源配置
 ```
 
-复杂 PDF 模型保留 schemas/ 包，工作簿实现保留多个辅助文件，避免为追求文件名一致而形成大文件。模块没有独立的 main.py、端口、虚拟环境或启动脚本。
+新增模块时复制 `modules/demo/`，在 `core/application.py` 的 `create_app()` 里接线；需要开关或限额时在 `core/config.py` 增加字段（字段名小写即环境变量名），并同步三份环境配置与中文注释。模块没有独立的 main.py、端口、虚拟环境或启动脚本。
 
 ## 服务与工具
 
 统一地址：`http://127.0.0.1:18082/mcp`。
 
-| 模块 | 工具 |
+| 工具 | 说明 |
 | --- | --- |
-| Excel 核心 | excel_to_content、content_to_excel、fill_excel_template |
-| Excel 兼容 | read_excel、write_excel_rows、write_excel_cells |
-| PDF 核心 | pdf_to_content、content_to_pdf |
-| PDF 兼容 | extract_pdf_text |
+| echo | 原样返回文本，可要求转成大写 |
+| sum_numbers | 对数字列表求和，受单次条目数上限约束 |
 
-保留上述 9 个工具的名称及输入输出模型。配置 `EXCEL__ENABLED`、`PDF__ENABLED` 可控制模块是否注册；兼容工具可通过各模块的兼容开关关闭。更改注册配置需重启整个服务。
-
-健康接口为 `/health`、`/health/liveness`、`/health/readiness`，指标入口为 `/metrics`。健康和指标无需 Token。旧的 `/internal/mcp/services/*` 主控接口已移除，不再支持单独启停某个模块。Excel/PDF 当前没有固定 REST 业务接口，Java 编排或 MCP 客户端使用标准 MCP 协议调用。
+`DEMO_MAX_ITEMS` 控制 `sum_numbers` 的条目上限，超出返回 `DEMO_LIMIT_EXCEEDED`。健康接口为 `/health`、`/health/liveness`、`/health/readiness`，指标入口为 `/metrics`；健康和指标无需 Token。
 
 ## 安装与运行
 
-Python >=3.13、uv；启停脚本需要 Linux 的 /proc、setsid、flock。Windows 原生操作使用 [windows/](../windows/README.md) 中的 PowerShell 入口；macOS 运行尚未验收。不能跨系统复制 .venv。
+Python >=3.13、uv；Linux 启停脚本需要 /proc、setsid、flock。Windows 原生操作使用 [windows/](../windows/README.md) 中的 PowerShell 入口；macOS 只保证测试与构建可用，进程管理脚本未验收。不能跨系统复制 .venv。
 
 在本程序目录执行：
 
@@ -69,37 +59,40 @@ bash ./clean.sh
 
 start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产进程仍由外部交付流程管理。PID 和进程日志位于 `.runtime/python-mcp-template.pid`、`.runtime/python-mcp-template.log`。
 
-依赖版本由 uv.lock 锁定，当前 MCP SDK 使用 v1 API，与现有工具实现一致；不与 Python Web 后端的 SDK 或虚拟环境混用。只有依赖变化才执行 `bash ./install.sh --refresh-lock`。更换内网源只修改 uv.toml，安装离线导出锁定版本和哈希，再按指定源执行 uv pip sync --require-hashes。
+依赖版本由 uv.lock 锁定，MCP SDK 使用官方 v1 FastMCP。只有依赖变化才执行 `bash ./install.sh --refresh-lock`。更换内网源只修改 uv.toml，安装离线导出锁定版本和哈希，再按指定源执行 `uv pip sync --require-hashes`。
 
 ## 配置与安全
 
-按 APP__ENV 读取 `.env.local`、`.env.test` 或 `.env.production`；环境变量优先。`APP__ENV` 仅允许 local/test/production，所有模块配置使用嵌套变量，不再读取 config.yaml。
+按 APP_ENV 读取 `.env.local`、`.env.test` 或 `.env.production`，进程环境变量优先。变量名就是 `Settings` 字段名的大写形式，没有嵌套分隔符：改一个字段就对应改一个变量。
 
-- `SECURITY__BEARER_TOKEN`：统一 MCP Token，客户端使用 `Authorization: Bearer <token>`；test/production 或非回环监听必须配置。
-- `MCP__ALLOWED_HOSTS`、`MCP__ALLOWED_ORIGINS`：JSON 数组，保留 SDK 的 DNS rebinding 防护；内网访问须配置明确的允许来源及防火墙。
-- `DIFY_FILES__*`：两模块共用的受限文件下载配置；只允许已配置的精确来源，不跟随重定向。
-- `MINIO__*`：两模块共用的输出存储，默认关闭；生成文件和模板输出前须启用并注入凭据。
-- `EXCEL__*`、`PDF__*`：模块开关、输入输出大小、操作数量、页数及 OCR 限制。
+- APP_ENV、APP_SERVICE_NAME、APP_SERVICE_VERSION：运行环境、服务名和定义版本。
+- SERVER_HOST、SERVER_PORT：HTTP 监听地址与统一端口，默认 `127.0.0.1:18082`。
+- SECURITY_BEARER_TOKEN：统一 MCP Token，客户端使用 `Authorization: Bearer <token>`；test/production 或非回环监听必须配置。
+- MCP_ALLOWED_HOSTS、MCP_ALLOWED_ORIGINS：JSON 数组，保留 SDK 的 DNS rebinding 防护；登记给 Nacos 的地址必须被 MCP_ALLOWED_HOSTS 覆盖，否则启动即报配置错误。
+- DEMO_MAX_ITEMS：示例工具的单次条目上限。
+- OBSERVABILITY_LOG_LEVEL、OBSERVABILITY_METRICS_NAMESPACE：日志级别和 Prometheus 前缀。
+- NACOS_*：注册中心地址、凭据、对外地址与失败策略。
 
-每个配置项的用途、单位和默认值见三份中文环境配置。
+每个配置项的用途、单位和默认值见三份中文环境配置，测试会校验每一项都有紧邻的中文注释。
 
 ## Nacos 注册
 
-test/production 默认启用，local 默认关闭。启动时按 `APP__SERVICE_NAME`、`APP__SERVICE_VERSION` 发布定义并注册运行端点；同一版本重启幂等，工具契约变化必须升版本。
+test/production 默认启用，local 默认关闭。启动时按 APP_SERVICE_NAME、APP_SERVICE_VERSION 发布定义并注册运行端点；同一版本重启幂等，工具契约变化必须升版本。
 
-- `NACOS__ENABLED`：是否注册；关闭后不连 Nacos。
-- `NACOS__SERVER_ADDR`、`NACOS__NAMESPACE`、`NACOS__USERNAME`、`NACOS__PASSWORD`：注册中心地址与凭据；Nacos 客户端需要 8848 与 9848 两个端口。
-- `NACOS__PUBLIC_HOST`、`NACOS__PUBLIC_PORT`：登记给调用方的地址，必须是调用方可达的非回环地址。
-- `NACOS__REQUIRED`：注册失败是否阻止启动；默认 false，失败时 readiness 返回 503。
+- NACOS_ENABLED：是否注册；关闭后不连 Nacos。
+- NACOS_SERVER_ADDR、NACOS_NAMESPACE、NACOS_USERNAME、NACOS_PASSWORD：注册中心地址与凭据；Nacos 客户端需要 8848 与 9848 两个端口。
+- NACOS_PUBLIC_HOST、NACOS_PUBLIC_PORT：**登记给调用方**的地址和端口，也就是 Agent 按版本发现后真正去连的 `http://<host>:<port>/mcp`。它不是监听地址；必须是非回环地址。NACOS_PUBLIC_PORT 留空时跟随 SERVER_PORT，用 NAT 或反向代理改写对外端口时才单独填写。
+- NACOS_REQUIRED：注册失败是否阻止启动；默认 false，失败时 readiness 返回 503。
+- NACOS_TIMEOUT_SECONDS：注册调用超时。
 
 跨机验收使用 `scripts/verify_nacos.py`：按精确版本发现、连接端点、`tools/list` 并调用一个已知工具。
 
-真实配置、凭据和迁移备份不进入源码包。OCR 默认关闭；Tesseract 引擎与语言数据属于运行环境，Python 依赖安装不自动准备这些系统组件。
+真实配置、凭据和迁移备份不进入源码包。
 
 ## 测试与交付
 
-verify.sh 在同一个环境执行 Ruff 和全部 pytest。业务测试覆盖读取、创建、模板安全、PDF 内容与生成、客户端限流边界及错误脱敏；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，使用真实工作簿/PDF 处理逻辑和模拟的外部存储。
+verify.sh 在同一个环境执行 Ruff 和全部 pytest。单元测试覆盖配置校验、工具限额、契约比较和失败分类；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，并验证鉴权、未知工具和限额错误。
 
-build.sh 默认 production，只检查解释器与锁文件后生成 `dist/python-mcp-template-0.1.0-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含模块源码、PDF 运行模板和根级脚本，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。Ruff、pytest 和 Windows 脚本契约在完整源码目录通过 verify 单独执行；构建包用于部署运行，不作为测试源码输入。
+build.sh 默认 production，只检查解释器与锁文件后生成 `dist/python-mcp-template-0.2.0-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本、文档和 Windows 入口，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
 
 本工程在自己的目录独立构建和交付，没有仓库根统一发布层。迁移差异和客户端切换方式见 docs/structure.md。

@@ -1,8 +1,6 @@
 # Python MCP Template
 
-Windows 原生安装、验证、构建、启停与清理见 [windows/](windows/README.md)，Linux 继续使用原 `.sh`。
-
-独立纯 Python 工程，无 React。一个 ASGI 应用、统一 /mcp 入口和一套依赖，Excel/PDF 共用配置、客户端与生命周期；与两套 Web 应用分别构建和运行。
+一个可运行、可测试、可打包的单进程 MCP 服务模板。启动时把工具契约和运行端点登记到 Nacos，供 Agent 按版本发现和调用；业务模块直接替换 `src/app/modules/demo/`。
 
 ```bash
 bash ./install.sh
@@ -13,7 +11,9 @@ bash ./restart.sh local
 bash ./stop.sh
 ```
 
-在本目录执行。Python >=3.13/uv，Linux 管理进程；不能跨系统复制 .venv。dist/ 输出源码归档与 SHA-256；真实配置、数据、缓存及凭据不入包。
+Python >=3.13、uv；Linux 管理进程，不能跨系统复制 .venv。Windows 原生安装、验证、构建、启停与清理见 [windows/](windows/README.md)。
+
+`dist/` 输出源码归档与 SHA-256；真实配置、凭据和运行数据不入包。
 
 - [文档索引](docs/README.md)。
 - [使用与配置指南](docs/guide.md)：工具、鉴权、依赖、运行与交付。
