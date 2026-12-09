@@ -12,7 +12,7 @@ Windows 原生操作使用 [windows/](windows/README.md) 中的同名 PowerShell
 - MCP 入口鉴权必须覆盖实际挂载的 ASGI transport。生产和非回环监听必须注入 SECURITY_BEARER_TOKEN。保留 Host/Origin 与 DNS rebinding 防护，不向日志输出 Token、请求参数或签名 URL。
 - 健康与指标由应用提供；需要外部客户端时在 core/resources.py 注册后统一启动、关闭和诊断，不让模块自行管理生命周期。
 - 登记给调用方的地址由 NACOS_PUBLIC_HOST / NACOS_PUBLIC_PORT 决定，必须被 MCP_ALLOWED_HOSTS 覆盖，否则配置校验直接失败。Nacos 注册只在 core/nacos/ 实现，业务模块不感知；注册失败通过 /health/readiness 暴露，NACOS_REQUIRED 控制是否阻止启动。工具契约变化必须提升 APP_SERVICE_VERSION，密码只从环境注入。
-- 初始化先读 [派生指南](docs/initialization.md)，业务开发先读 [模块与开发边界](docs/structure.md)。
+- 派生工程先读 [派生与注册指南](docs/onboarding.md)，业务开发再读 [模块与开发边界](docs/structure.md)。
 - 新增功能先明确 Tool、Schema、Service、外部客户端、限额、错误码和测试，再编写代码。保留现有工具名称和输入输出契约，破坏性变更须在 docs/ 说明迁移方式。
 - 依赖源只在 uv.toml 配置，默认官方 PyPI。安装离线 export 后带哈希 sync；仅实际依赖变更时运行 install.sh --refresh-lock。
 - 人工使用根级 install.sh、verify.sh、build.sh [local|test|production]、start.sh local、restart.sh local、stop.sh、clean.sh。不绕过 PID 身份核验，不直接操作常驻进程或远程部署。
