@@ -44,6 +44,25 @@ def test_environment_overrides_selected_file(tmp_path, monkeypatch):
     assert "test-token" not in repr(settings)
 
 
+def test_local_override_file_wins_over_the_standard_template(tmp_path, monkeypatch):
+    import app.core.config as config
+
+    monkeypatch.setattr(config, "SERVICE_ROOT", tmp_path)
+    (tmp_path / ".env.production").write_text(
+        "APP_ENV=production\nSECURITY_BEARER_TOKEN=base-token\nSERVER_PORT=19000\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".env.production.local").write_text(
+        "SERVER_PORT=19100\nDEMO_MAX_ITEMS=7\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("APP_ENV", "production")
+    settings = load_settings()
+    assert settings.server_port == 19100
+    assert settings.demo_max_items == 7
+    assert settings.bearer_token_value == "base-token"
+
+
 def test_environment_templates_cover_all_settings():
     from pathlib import Path
 

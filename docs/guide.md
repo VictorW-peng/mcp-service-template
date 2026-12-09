@@ -75,6 +75,8 @@ start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产�
 
 每个配置项的用途、单位和默认值见三份中文环境配置，测试会校验每一项都有紧邻的中文注释。
 
+真实地址和凭据不要写进三份标准配置：在同目录新建 `.env.<env>.local`（已被 .gitignore 忽略），它的优先级高于 `.env.<env>`，并且不会进 git 或打包产物。
+
 ## Nacos 注册
 
 test/production 默认启用，local 默认关闭。启动时按 APP_SERVICE_NAME、APP_SERVICE_VERSION 发布定义并注册运行端点；同一版本重启幂等，工具契约变化必须升版本。

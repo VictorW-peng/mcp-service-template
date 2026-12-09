@@ -118,7 +118,13 @@ def load_settings() -> Settings:
     environment = os.environ.get("APP_ENV", "local")
     if environment not in {"local", "test", "production"}:
         raise ValueError("APP_ENV must be local, test or production")
-    settings = Settings(_env_file=SERVICE_ROOT / f".env.{environment}")
+    # ".env.<env>.local" is gitignored and holds real addresses or credentials for one host.
+    settings = Settings(
+        _env_file=(
+            SERVICE_ROOT / f".env.{environment}",
+            SERVICE_ROOT / f".env.{environment}.local",
+        )
+    )
     if settings.app_env != environment:
         raise ValueError("APP_ENV does not match the selected environment file")
     return settings

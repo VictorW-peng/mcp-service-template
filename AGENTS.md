@@ -7,7 +7,7 @@ Windows 原生操作使用 [windows/](windows/README.md) 中的同名 PowerShell
 - 入口只有 src/app/main.py；应用装配在 core/application.py，示例模块在 modules/demo/，共享资源的生命周期统一在 core/resources.py 注册。
 - 模块用 mcp.py 显式注册工具，工具适配调用 service.py 或领域服务；复杂模型可以拆 schemas/，复杂实现可以拆辅助文件，不复制应用入口或创建独立端口。
 - 全部模块共享根级 pyproject.toml、uv.lock、uv.toml 和 .venv；禁止恢复 mcp-services/、主控 supervisor、子服务启动器、各模块 requirements.lock 或 wheelhouse 管理器。
-- 配置使用根级 .env.local/.env.test/.env.production，三份标准配置随模板提交和入包，只含默认值和占位值；真实凭据经环境注入，不提交或打包。变量名与 Settings 字段一一对应（字段名大写），按主题分组前缀为 APP_、SERVER_、MCP_、SECURITY_、DEMO_、OBSERVABILITY_、NACOS_；每个变量须有紧邻的中文说明、单位和敏感性，测试会校验这条。
+- 配置使用根级 .env.local/.env.test/.env.production，三份标准配置随模板提交和入包，只含默认值和占位值；真实地址与凭据经进程环境或 .env.<env>.local（被 gitignore）注入，不提交或打包。变量名与 Settings 字段一一对应（字段名大写），按主题分组前缀为 APP_、SERVER_、MCP_、SECURITY_、DEMO_、OBSERVABILITY_、NACOS_；每个变量须有紧邻的中文说明、单位和敏感性，测试会校验这条。
 - MCP 路径为 /mcp，默认端口 18082。SDK 使用官方 v1 FastMCP，版本由 uv.lock 锁定；SDK 升级需单独做契约和依赖兼容验证。
 - MCP 入口鉴权必须覆盖实际挂载的 ASGI transport。生产和非回环监听必须注入 SECURITY_BEARER_TOKEN。保留 Host/Origin 与 DNS rebinding 防护，不向日志输出 Token、请求参数或签名 URL。
 - 健康与指标由应用提供；需要外部客户端时在 core/resources.py 注册后统一启动、关闭和诊断，不让模块自行管理生命周期。
