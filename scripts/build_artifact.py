@@ -1,0 +1,95 @@
+"""Package runtime sources and resources without tests or machine-specific runtime state."""
+
+import gzip
+import hashlib
+import io
+import re
+import sys
+import tarfile
+import tempfile
+import tomllib
+from pathlib import Path
+
+ROOT_FILES = (
+    "pyproject.toml", "uv.lock", "uv.toml", "README.md", "AGENTS.md", ".gitignore",
+    "install.sh", "verify.sh", "build.sh", "start.sh", "restart.sh", "stop.sh", "clean.sh",
+    ".env.local", ".env.test", ".env.production",
+)
+SOURCE_DIRECTORIES = ("src", "scripts", "docs", "windows")
+OPTIONAL_DIRECTORIES = ("standards",)
+EXCLUDED_DIRECTORIES = {"tests", "__pycache__", ".pytest_cache", ".ruff_cache", ".venv", ".runtime"}
+
+
+def release_files(root: Path) -> dict[str, bytes]:
+    paths = [root / name for name in ROOT_FILES]
+    for directory in (*SOURCE_DIRECTORIES, *OPTIONAL_DIRECTORIES):
+        source = root / directory
+        if directory in OPTIONAL_DIRECTORIES and not source.exists():
+            continue
+        if source.is_symlink() or not source.is_dir():
+            raise ValueError(f"Expected source directory: {source}")
+        for path in source.rglob("*"):
+            relative = path.relative_to(source)
+            if any(part in EXCLUDED_DIRECTORIES for part in relative.parts):
+                continue
+            if path.is_symlink():
+                raise ValueError(f"Release symlinks are not supported: {path}")
+            if path.is_file() and path.suffix in {".py", ".sh", ".ps1", ".cs", ".md", ".html"}:
+                paths.append(path)
+    files = {}
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Expected release file: {path}")
+        data = path.read_bytes()
+        if path.suffix == ".sh":
+            data = data.replace(b"\r\n", b"\n")
+        files[path.relative_to(root).as_posix()] = data
+    return files
+
+
+def build_artifact(root: Path, environment: str) -> Path:
+    if environment not in {"local", "test", "production"}:
+        raise ValueError("Environment must be local, test or production")
+    files = release_files(root)
+    project = tomllib.loads(files["pyproject.toml"].decode("utf-8"))["project"]
+    name, version = project["name"], project["version"]
+    if not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", value) for value in (name, version)):
+        raise ValueError("Project name/version must be safe archive names")
+    release_name = f"{name}-{version}"
+    files["BUILD_ENV"] = f"{environment}\n".encode()
+    files["MANIFEST.sha256"] = "".join(
+        f"{hashlib.sha256(data).hexdigest()}  {path}\n"
+        for path, data in sorted(files.items())
+    ).encode()
+    output = root / "dist"
+    if output.is_symlink():
+        raise ValueError("dist must not be a symlink")
+    output.mkdir(exist_ok=True)
+    archive = output / f"{release_name}-{environment}.tar.gz"
+    # Temporary output is only promoted after all members have been written successfully.
+    with tempfile.TemporaryDirectory(prefix=".build-", dir=output) as temporary:
+        staged = Path(temporary) / archive.name
+        with (
+            staged.open("wb") as raw,
+            gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as gz,
+        ):
+            with tarfile.open(fileobj=gz, mode="w") as bundle:
+                for path, data in sorted(files.items()):
+                    member = tarfile.TarInfo(f"{release_name}/{path}")
+                    member.size = len(data)
+                    member.mode = 0o755 if path.endswith(".sh") else 0o644
+                    bundle.addfile(member, io.BytesIO(data))
+        checksum = Path(temporary) / f"{archive.name}.sha256"
+        checksum.write_text(
+            f"{hashlib.sha256(staged.read_bytes()).hexdigest()}  {archive.name}\n",
+            encoding="utf-8",
+        )
+        staged.replace(archive)
+        checksum.replace(output / checksum.name)
+    return archive
+
+
+if __name__ == "__main__":
+    artifact = build_artifact(Path(__file__).resolve().parents[1], sys.argv[1])
+    print(f"MCP source artifact created: {artifact}")
+    print(f"Archive checksum: {artifact}.sha256")

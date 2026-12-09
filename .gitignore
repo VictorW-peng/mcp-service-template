@@ -1,0 +1,17 @@
+# Template .env.local/.env.test/.env.production are versioned defaults.
+.env
+.env.*.local
+.env.private
+.venv/
+.venv-windows/
+.runtime/
+dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.log
+
+# macOS / 本地议题草稿
+.DS_Store
+.scratch/

@@ -1,0 +1,60 @@
+import hashlib
+import importlib.util
+from pathlib import Path
+import tarfile
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("build_artifact", ROOT / "scripts/build_artifact.py")
+builder = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(builder)
+
+
+def test_real_source_artifact_is_complete_and_has_no_independent_services():
+    files = builder.release_files(ROOT)
+    assert "src/app/modules/pdf/templates/default-report.html" in files
+    assert "windows/start.ps1" in files
+    assert "windows/process-job.cs" in files
+    assert all(f".env.{environment}" in files for environment in ("local", "test", "production"))
+    assert not any(name.endswith('.local.local') for name in files)
+    assert "src/app/modules/excel/tools/content_to_excel.py" in files
+    assert "src/app/modules/pdf/pdf_generation_service.py" in files
+    assert not any("tests" in Path(name).parts for name in files)
+    assert not any("mcp-services" in name or ".runtime" in name or ".venv" in name for name in files)
+    assert not (ROOT / "src/mcp-services").exists()
+    assert not (ROOT / "src/app/modules/mcp").exists()
+    assert not (ROOT / "build").exists()
+
+
+def test_deterministic_artifact_and_checksum(tmp_path):
+    for name in builder.ROOT_FILES:
+        (tmp_path / name).write_text("placeholder\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="python-mcp-template"\nversion="0.1.0"\n')
+    for name in builder.SOURCE_DIRECTORIES:
+        (tmp_path / name).mkdir()
+    (tmp_path / "src/app.py").write_text("pass\n")
+    (tmp_path / "src/.env.production").write_text("TOKEN=do-not-package\n")
+    (tmp_path / ".env.test.local").write_text("TOKEN=do-not-package\n")
+    (tmp_path / "standards").mkdir()
+    (tmp_path / "standards/README.md").write_text("adopted standards\n")
+    (tmp_path / "standards/private.key").write_text("do-not-package\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_not_for_runtime.py").write_text("raise RuntimeError('do-not-package')\n")
+    (tmp_path / "windows/tests").mkdir()
+    (tmp_path / "windows/tests/control.tests.ps1").write_text("throw 'do-not-package'\n")
+    first = builder.build_artifact(tmp_path, "production").read_bytes()
+    archive = builder.build_artifact(tmp_path, "production")
+    assert first == archive.read_bytes()
+    with tarfile.open(archive) as bundle:
+        files = {item.name.split("/", 1)[1]: bundle.extractfile(item).read() for item in bundle}
+    manifest = files.pop("MANIFEST.sha256").decode()
+    expected = {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in manifest.splitlines()}
+    assert "standards/README.md" in files
+    assert expected == {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+    assert not any("do-not-package" in str(data) for data in files.values())
+
+
+def test_rejects_unknown_build_environment(tmp_path):
+    with pytest.raises(ValueError):
+        builder.build_artifact(tmp_path, "staging")
