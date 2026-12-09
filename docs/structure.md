@@ -7,6 +7,7 @@
 | 目录/文件 | 当前职责 |
 | --- | --- |
 | core/ | 配置、入口鉴权、应用装配、启动与关闭 |
+| core/nacos/ | Nacos 注册编排、SDK 适配、工具契约比较与失败分类 |
 | clients/ | 统一 Dify / MinIO 客户端及外部访问 |
 | modules/excel/mcp.py | 显式注册 Excel 工具 |
 | modules/excel/schemas.py、service.py、tools/ | 输入输出、业务编排和参数适配 |

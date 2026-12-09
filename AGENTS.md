@@ -9,10 +9,11 @@ Python 通用写法采用[Python 通用开发规范](../standards/python/python-
 - 入口只有 src/app/main.py；应用装配在 core/application.py，功能在 modules/<feature>/，外部客户端统一在 clients/。
 - 模块用 mcp.py 显式注册工具，工具适配调用 service.py 或领域服务；复杂模型可以拆 schemas/，复杂实现可以拆辅助文件，不复制应用入口或创建独立端口。
 - 全部模块共享根级 pyproject.toml、uv.lock、uv.toml 和 .venv；禁止恢复 mcp-services/、主控 supervisor、子服务启动器、各模块 requirements.lock 或 wheelhouse 管理器。
-- 配置使用根级 .env.local/.env.test/.env.production，三份标准配置随模板提交和入包，只含默认值和占位值；真实凭据经环境注入，不提交或打包。test 与 production 均要求入口 Token。模块配置为 EXCEL__*、PDF__*；客户端配置为 DIFY_FILES__*、MINIO__*；每个变量须按主题添加紧邻的中文说明、单位和敏感性。
+- 配置使用根级 .env.local/.env.test/.env.production，三份标准配置随模板提交和入包，只含默认值和占位值；真实凭据经环境注入，不提交或打包。test 与 production 均要求入口 Token。模块配置为 EXCEL__*、PDF__*；客户端配置为 DIFY_FILES__*、MINIO__*；注册配置为 NACOS__*；每个变量须按主题添加紧邻的中文说明、单位和敏感性。
 - MCP 路径为 /mcp，默认端口 18082。SDK 使用官方 v1 FastMCP，版本由 uv.lock 锁定；SDK 升级需单独做契约和依赖兼容验证。
 - MCP 入口鉴权必须覆盖实际挂载的 ASGI transport。生产和非回环监听必须注入 SECURITY__BEARER_TOKEN。保留 Host/Origin 与 DNS rebinding 防护，不向日志输出 Token、文件内容或签名 URL。
 - 健康与指标由应用提供；Dify/MinIO 客户端仅创建一次，统一启动、关闭和诊断，不让模块自行管理生命周期。
+- Nacos 注册只在 core/nacos/ 实现，业务模块不感知；注册失败通过 /health/readiness 暴露，NACOS__REQUIRED 控制是否阻止启动。工具契约变化必须提升 APP__SERVICE_VERSION，密码只从环境注入。
 - 初始化先读 [派生指南](docs/initialization.md)，业务开发先读 [模块与开发边界](docs/structure.md)。
 - 新增功能先明确 Tool、Schema、Service、外部客户端、限额、错误码和测试，再编写代码。保留现有工具名称和输入输出契约，破坏性变更须在 docs/ 说明迁移方式。
 - 文件处理不得直接访问任一 Web 应用的用户和权限库；需要用户权限的业务由相应 Java 或 Python 业务后端完成认证、权限校验和编排，MCP 保持工具入口鉴权。

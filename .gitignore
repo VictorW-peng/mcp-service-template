@@ -5,6 +5,7 @@
 .venv/
 .venv-windows/
 .runtime/
+wheels/
 dist/
 __pycache__/
 *.py[cod]

@@ -81,7 +81,20 @@ start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产�
 - `MINIO__*`：两模块共用的输出存储，默认关闭；生成文件和模板输出前须启用并注入凭据。
 - `EXCEL__*`、`PDF__*`：模块开关、输入输出大小、操作数量、页数及 OCR 限制。
 
-每个配置项的用途、单位和默认值见三份中文环境配置。真实配置、凭据和迁移备份不进入源码包。OCR 默认关闭；Tesseract 引擎与语言数据属于运行环境，Python 依赖安装不自动准备这些系统组件。
+每个配置项的用途、单位和默认值见三份中文环境配置。
+
+## Nacos 注册
+
+test/production 默认启用，local 默认关闭。启动时按 `APP__SERVICE_NAME`、`APP__SERVICE_VERSION` 发布定义并注册运行端点；同一版本重启幂等，工具契约变化必须升版本。
+
+- `NACOS__ENABLED`：是否注册；关闭后不连 Nacos。
+- `NACOS__SERVER_ADDR`、`NACOS__NAMESPACE`、`NACOS__USERNAME`、`NACOS__PASSWORD`：注册中心地址与凭据；Nacos 客户端需要 8848 与 9848 两个端口。
+- `NACOS__PUBLIC_HOST`、`NACOS__PUBLIC_PORT`：登记给调用方的地址，必须是调用方可达的非回环地址。
+- `NACOS__REQUIRED`：注册失败是否阻止启动；默认 false，失败时 readiness 返回 503。
+
+跨机验收使用 `scripts/verify_nacos.py`：按精确版本发现、连接端点、`tools/list` 并调用一个已知工具。
+
+真实配置、凭据和迁移备份不进入源码包。OCR 默认关闭；Tesseract 引擎与语言数据属于运行环境，Python 依赖安装不自动准备这些系统组件。
 
 ## 测试与交付
 

@@ -9,6 +9,9 @@ from starlette.responses import JSONResponse
 
 from app.clients import ApplicationClients, build_clients
 from app.core.config import Settings, load_settings
+from app.core.nacos.client import build_nacos_client
+from app.core.nacos.contract import ToolSpec
+from app.core.nacos.registry import NacosRegistry
 from app.core.security import RequestSecurityMiddleware
 from app.modules.excel.mcp import register_tools as register_excel_tools
 from app.modules.excel.service import ExcelService
@@ -24,7 +27,24 @@ from app.observability.logging import configure_logging
 from app.observability.metrics import AppMetrics
 
 
-def create_app(settings: Settings | None = None, *, clients: ApplicationClients | None = None) -> FastAPI:
+async def _registered_tools(mcp) -> tuple[ToolSpec, ...]:
+    """Read the tool contract from the MCP server itself, so it cannot drift from a second list."""
+    return tuple(
+        ToolSpec(
+            name=tool.name,
+            description=tool.description or "",
+            input_schema=tool.inputSchema or {},
+        )
+        for tool in await mcp.list_tools()
+    )
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    clients: ApplicationClients | None = None,
+    nacos_client_factory=None,
+) -> FastAPI:
     resolved = settings or load_settings()
     configure_logging(resolved.observability)
     shared = clients or build_clients(resolved)
@@ -52,12 +72,36 @@ def create_app(settings: Settings | None = None, *, clients: ApplicationClients 
     if resolved.pdf.enabled:
         register_pdf_tools(mcp, build_pdf_services(shared, resolved.pdf), resolved.pdf)
         modules.append("pdf")
+    registry = NacosRegistry(
+        settings=resolved.nacos,
+        service_name=resolved.app.service_name,
+        service_version=resolved.app.service_version,
+        description=f"{resolved.app.service_name} MCP tools",
+        tool_provider=lambda: _registered_tools(mcp),
+        client_factory=nacos_client_factory or build_nacos_client,
+    )
+    shared.resources.register(
+        "nacos",
+        enabled=resolved.nacos.enabled,
+        start=registry.start,
+        close=registry.close,
+        value=registry,
+    )
+
     transport = mcp.streamable_http_app()
 
     @asynccontextmanager
     async def lifespan(app):
         try:
             await shared.resources.start()
+            if (
+                resolved.nacos.enabled
+                and resolved.nacos.required
+                and shared.resources.statuses().get("nacos") != "ready"
+            ):
+                raise RuntimeError(
+                    shared.resources.error_message("nacos") or "Nacos registration failed"
+                )
             async with mcp.session_manager.run():
                 app.state.ready = True
                 yield
@@ -70,6 +114,7 @@ def create_app(settings: Settings | None = None, *, clients: ApplicationClients 
     app.state.mcp = mcp
     app.state.clients = shared
     app.state.modules = tuple(modules)
+    app.state.registry = registry
 
     @app.get("/health")
     @app.get("/health/liveness")

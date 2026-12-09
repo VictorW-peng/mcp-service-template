@@ -34,6 +34,41 @@ class SecuritySettings(BaseModel):
     bearer_token: SecretStr | None = None
 
 
+class NacosSettings(BaseModel):
+    """Nacos registration settings; empty values are reported at startup, not during import."""
+
+    enabled: bool = False
+    server_addr: str = ""
+    namespace: str = "public"
+    username: str = ""
+    password: SecretStr | None = None
+    public_host: str = ""
+    public_port: int = Field(default=18082, ge=1, le=65535)
+    required: bool = False
+    timeout_seconds: float = Field(default=5.0, gt=0)
+
+    @property
+    def password_value(self) -> str:
+        return self.password.get_secret_value() if self.password else ""
+
+    def problems(self) -> list[str]:
+        """Return configuration problems that block registration, in a stable order."""
+        if not self.enabled:
+            return []
+        problems = []
+        for name, value in (
+            ("NACOS__SERVER_ADDR", self.server_addr),
+            ("NACOS__USERNAME", self.username),
+            ("NACOS__PASSWORD", self.password_value),
+            ("NACOS__PUBLIC_HOST", self.public_host),
+        ):
+            if not value.strip():
+                problems.append(f"缺少 {name}")
+        if self.public_host.strip().lower() in {"127.0.0.1", "localhost", "::1"}:
+            problems.append("NACOS__PUBLIC_HOST 不能是回环地址")
+        return problems
+
+
 class ObservabilitySettings(BaseModel):
     metrics_namespace: str = Field(default="python_mcp_template", pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$")
     log_level: str = "INFO"
@@ -48,6 +83,7 @@ class Settings(BaseSettings):
     server: ServerSettings = Field(default_factory=ServerSettings)
     mcp: McpSettings = Field(default_factory=McpSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
+    nacos: NacosSettings = Field(default_factory=NacosSettings)
     dify_files: DifyFilesConfig = Field(default_factory=DifyFilesConfig)
     minio: MinioConfig = Field(default_factory=MinioConfig)
     excel: ExcelProcessorSettings = Field(default_factory=ExcelProcessorSettings)

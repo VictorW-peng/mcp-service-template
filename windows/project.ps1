@@ -46,7 +46,10 @@ function Install-Python([string]$Mode) {
     Invoke-Tool $script:Uv $export
     if (Select-String -LiteralPath $requirements -Pattern '://| @ |^-e |^[./~]|^--' -Quiet) { throw 'Only hashed registry dependencies are supported.' }
     # Synchronize only from the committed lock export; never resolve or upgrade dependencies here.
-    Invoke-Tool $script:Uv @('pip', 'sync', '--python', $script:Python, '--require-hashes', $requirements)
+    $syncArgs = @('pip', 'sync', '--python', $script:Python, '--require-hashes', $requirements)
+    $wheels = Join-Path $script:Root 'wheels'
+    if (Test-Path -LiteralPath $wheels) { $syncArgs += @('--no-index', '--find-links', $wheels) }
+    Invoke-Tool $script:Uv $syncArgs
     Invoke-Tool $script:Uv @('pip', 'check', '--python', $script:Python)
     [IO.File]::WriteAllText((Join-Path $script:Venv '.windows-dependencies.sha256'), (Get-PythonDigest), $script:Utf8)
     [IO.File]::WriteAllText((Join-Path $script:Venv '.service-mode'), $Mode, $script:Utf8)

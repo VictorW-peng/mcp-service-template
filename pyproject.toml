@@ -11,6 +11,8 @@ dependencies = [
   "httpx>=0.28.1,<0.29.0",
   "prometheus-client>=0.22.1,<0.23.0",
   "mcp>=1.28.1,<2.0.0",
+  "nacos-sdk-python==3.2.0",
+  "grpcio>=1.67.1,<2.0.0",
   "defusedxml>=0.7,<1.0",
   "openpyxl>=3.1,<4.0",
   "minio>=7.2,<8.0",

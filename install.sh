@@ -27,6 +27,10 @@ if [ ! -d .venv ]; then
   uv venv --config-file "${UV_CONFIG}" --no-python-downloads .venv
 fi
 require_python
+SYNC_ARGS=(--require-hashes "${REQUIREMENTS_FILE}")
+if [ -d "${SERVICE_ROOT}/wheels" ]; then
+  SYNC_ARGS=(--no-index --find-links "${SERVICE_ROOT}/wheels" "${SYNC_ARGS[@]}")
+fi
 uv pip sync --config-file "${UV_CONFIG}" --python "${VENV_PYTHON}" --no-python-downloads \
-  --require-hashes "${REQUIREMENTS_FILE}"
+  "${SYNC_ARGS[@]}"
 echo "MCP service dependencies installed. Excel and PDF use the same project environment."
