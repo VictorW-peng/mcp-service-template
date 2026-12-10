@@ -20,7 +20,7 @@ test -f "${ENV_FILE}" || { echo "Required environment file is missing; restore t
 cd "${SERVICE_ROOT}"
 export APP_ENV="${1:-local}"
 mapfile -t LISTENER < <(PYTHONPATH="${SERVICE_ROOT}/src" "${VENV_PYTHON}" -c \
-  'from app.core.config import load_settings; s=load_settings(); print(s.server.host); print(s.server.port)')
+  'from app.core.config import load_settings; s=load_settings(); print(s.server_host); print(s.server_port)')
 [ "${#LISTENER[@]}" -eq 2 ] || { echo "Invalid environment configuration." >&2; exit 1; }
 setsid env -u PYTHONPATH -u VIRTUAL_ENV MCP_TEMPLATE_MANAGED_ROOT="${SERVICE_ROOT}" \
   uv run --project "${SERVICE_ROOT}" --config-file "${UV_CONFIG}" --no-sync --no-python-downloads \

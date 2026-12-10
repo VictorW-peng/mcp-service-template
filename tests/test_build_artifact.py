@@ -30,7 +30,7 @@ def test_real_source_artifact_is_complete_and_has_no_independent_services():
 def test_deterministic_artifact_and_checksum(tmp_path):
     for name in builder.ROOT_FILES:
         (tmp_path / name).write_text("placeholder\n", encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text('[project]\nname="python-mcp-template"\nversion="0.1.0"\n')
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="mcp-service-template"\nversion="0.1.0"\n')
     for name in builder.SOURCE_DIRECTORIES:
         (tmp_path / name).mkdir()
     (tmp_path / "src/app.py").write_text("pass\n")

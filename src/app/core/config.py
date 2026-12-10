@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["local", "test", "production"] = "local"
-    app_service_name: str = "python-mcp-template"
+    app_service_name: str = "mcp-service-template"
     app_service_version: str = "0.2.0"
 
     server_host: str = "127.0.0.1"
@@ -62,7 +62,7 @@ class Settings(BaseSettings):
 
     observability_log_level: str = "INFO"
     observability_metrics_namespace: str = Field(
-        default="python_mcp_template", pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$"
+        default="mcp_service_template", pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$"
     )
 
     nacos_enabled: bool = False

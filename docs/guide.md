@@ -5,7 +5,7 @@
 ## 代码结构
 
 ```text
-python-mcp-template/
+mcp-service-template/
   src/app/
     main.py                 唯一 ASGI 入口
     core/
@@ -57,7 +57,7 @@ bash ./build.sh production
 bash ./clean.sh
 ```
 
-start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产进程仍由外部交付流程管理。PID 和进程日志位于 `.runtime/python-mcp-template.pid`、`.runtime/python-mcp-template.log`。
+start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产进程仍由外部交付流程管理。PID 和进程日志位于 `.runtime/mcp-service-template.pid`、`.runtime/mcp-service-template.log`。
 
 依赖版本由 uv.lock 锁定，MCP SDK 使用官方 v1 FastMCP。只有依赖变化才执行 `bash ./install.sh --refresh-lock`。更换内网源只修改 uv.toml，安装离线导出锁定版本和哈希，再按指定源执行 `uv pip sync --require-hashes`。
 
@@ -95,6 +95,6 @@ test/production 默认启用，local 默认关闭。启动时按 APP_SERVICE_NAM
 
 verify.sh 在同一个环境执行 Ruff 和全部 pytest。单元测试覆盖配置校验、工具限额、契约比较和失败分类；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，并验证鉴权、未知工具和限额错误。
 
-build.sh 默认 production，只检查解释器与锁文件后生成 `dist/python-mcp-template-0.2.0-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本、文档和 Windows 入口，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
+build.sh 默认 production，只检查解释器与锁文件后生成 `dist/mcp-service-template-0.2.0-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本、文档和 Windows 入口，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
 
 本工程在自己的目录独立构建和交付，没有仓库根统一发布层。迁移差异和客户端切换方式见 docs/structure.md。

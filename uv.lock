@@ -1400,7 +1400,7 @@ wheels = [
 ]
 
 [[package]]
-name = "python-mcp-template"
+name = "mcp-service-template"
 version = "0.2.0"
 source = { virtual = "." }
 dependencies = [

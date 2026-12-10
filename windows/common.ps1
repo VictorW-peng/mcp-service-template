@@ -135,7 +135,7 @@ function Get-OwnedProcess($State) {
 function Assert-Stopped {
     if (Test-Path -LiteralPath $script:StatePath) { throw 'Windows process record exists; run windows/stop.ps1 first.' }
     # Linux and legacy Windows entrypoints have separate records. Do not mutate their state.
-    foreach ($name in @('python-mcp-template.pid')) {
+    foreach ($name in @('mcp-service-template.pid')) {
         if (Test-Path -LiteralPath (Join-Path $script:Root ".runtime/$name")) {
             throw 'A Linux or legacy service record exists; stop it using its original entrypoint first.'
         }

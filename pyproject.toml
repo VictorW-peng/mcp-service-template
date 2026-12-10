@@ -1,5 +1,5 @@
 [project]
-name = "python-mcp-template"
+name = "mcp-service-template"
 version = "0.2.0"
 description = "Single-process MCP service template registered with Nacos"
 requires-python = ">=3.13"

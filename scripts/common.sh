@@ -2,8 +2,8 @@
 # Shared paths and fail-closed process identity checks; source from root entrypoints.
 SERVICE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 RUNTIME_DIR="${SERVICE_ROOT}/.runtime"
-PID_FILE="${RUNTIME_DIR}/python-mcp-template.pid"
-PROCESS_LOG_FILE="${RUNTIME_DIR}/python-mcp-template.log"
+PID_FILE="${RUNTIME_DIR}/mcp-service-template.pid"
+PROCESS_LOG_FILE="${RUNTIME_DIR}/mcp-service-template.log"
 UV_CONFIG="${SERVICE_ROOT}/uv.toml"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) VENV_PYTHON="${SERVICE_ROOT}/.venv/Scripts/python.exe" ;;

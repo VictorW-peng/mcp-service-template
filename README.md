@@ -1,4 +1,4 @@
-# Python MCP Template
+# MCP Service Template
 
 一个可运行、可测试、可打包的单进程 MCP 服务模板。启动时把工具契约和运行端点登记到 Nacos，供 Agent 按版本发现和调用；业务模块直接替换 `src/app/modules/demo/`。
 

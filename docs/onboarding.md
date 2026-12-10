@@ -30,7 +30,7 @@ rsync -a \
   --exclude .git --exclude .venv --exclude .venv-windows \
   --exclude .runtime --exclude dist --exclude .scratch \
   --exclude '*.local' \
-  /path/to/python-mcp-template/ /path/to/my-service/
+  /path/to/mcp-service-template/ /path/to/my-service/
 cd /path/to/my-service
 git rev-parse HEAD    # 记下来源提交，写进 README
 ```
@@ -48,7 +48,7 @@ git rev-parse HEAD    # 记下来源提交，写进 README
 | 1 | `pyproject.toml` | `name`、`version`、`description`；决定构建产物名 |
 | 2 | `.env.local` / `.env.test` / `.env.production` | `APP_SERVICE_NAME`、`APP_SERVICE_VERSION`、`OBSERVABILITY_METRICS_NAMESPACE` |
 | 3 | `src/app/core/config.py` | 同名字段的默认值，保持与 env 一致 |
-| 4 | `scripts/common.sh` | `PID_FILE`、`PROCESS_LOG_FILE` 里的 `python-mcp-template` |
+| 4 | `scripts/common.sh` | `PID_FILE`、`PROCESS_LOG_FILE` 里的 `mcp-service-template` |
 | 5 | `windows/common.ps1` | `Assert-Stopped` 里同一份 PID 记录名 |
 
 `APP_SERVICE_NAME` 就是 Nacos 中的服务名；改名等于一条新服务，旧名不会自动下线。
@@ -56,7 +56,7 @@ git rev-parse HEAD    # 记下来源提交，写进 README
 **验收点**：
 
 ```bash
-grep -rn "python-mcp-template" . --exclude-dir=.git --exclude-dir=.venv --exclude-dir=.runtime
+grep -rn "mcp-service-template" . --exclude-dir=.git --exclude-dir=.venv --exclude-dir=.runtime
 ```
 
 只应剩 README / docs 里的历史引用。
