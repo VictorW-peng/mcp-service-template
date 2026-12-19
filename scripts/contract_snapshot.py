@@ -46,10 +46,10 @@ def snapshot_diff(expected: str, actual: str, path: Path) -> str:
     )
 
 
-def check_snapshot(path: Path, expected: str | None = None) -> int:
+def check_snapshot(path: Path) -> int:
     from app.core.tool_contract import contract_snapshot_text
 
-    actual = expected if expected is not None else contract_snapshot_text(build_snapshot())
+    actual = contract_snapshot_text(build_snapshot())
     try:
         stored = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -63,10 +63,10 @@ def check_snapshot(path: Path, expected: str | None = None) -> int:
     return 1
 
 
-def write_snapshot(path: Path, snapshot: dict[str, Any] | None = None) -> int:
+def write_snapshot(path: Path) -> int:
     from app.core.tool_contract import contract_snapshot_text
 
-    text = contract_snapshot_text(snapshot if snapshot is not None else build_snapshot())
+    text = contract_snapshot_text(build_snapshot())
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     print(f"wrote contract snapshot: {path}")

@@ -43,7 +43,9 @@ class ToolMetadata:
     open_world: bool | None = None
 
     def __post_init__(self) -> None:
-        for field in ("read_only", "idempotent", "destructive", "open_world"):
+        if not isinstance(self.read_only, bool):
+            raise ValueError("read_only metadata must be a boolean")
+        for field in ("idempotent", "destructive", "open_world"):
             value = getattr(self, field)
             if value is not None and not isinstance(value, bool):
                 raise ValueError(f"{field} metadata must be a boolean")
@@ -57,17 +59,12 @@ class ToolMetadata:
 
     def mcp_annotations(self) -> ToolAnnotations:
         """Return the standard MCP annotations generated from these hints."""
-        if self.read_only:
-            return ToolAnnotations(
-                readOnlyHint=True,
-                destructiveHint=False,
-                idempotentHint=True,
-                openWorldHint=self.open_world,
-            )
+        destructive = False if self.read_only else self.destructive
+        idempotent = True if self.read_only else self.idempotent
         return ToolAnnotations(
-            readOnlyHint=False,
-            destructiveHint=self.destructive,
-            idempotentHint=self.idempotent,
+            readOnlyHint=self.read_only,
+            destructiveHint=destructive,
+            idempotentHint=idempotent,
             openWorldHint=self.open_world,
         )
 

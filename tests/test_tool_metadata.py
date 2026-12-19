@@ -42,6 +42,7 @@ def test_write_metadata_maps_declared_hints():
         {"read_only": True, "destructive": True},
         {"read_only": True, "idempotent": False},
         {"read_only": "yes"},
+        {"read_only": None, "idempotent": True, "destructive": True},
         {"read_only": True, "open_world": "false"},
         {"read_only": False, "idempotent": True, "destructive": "no"},
     ],
