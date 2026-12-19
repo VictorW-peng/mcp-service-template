@@ -64,3 +64,24 @@ application = BusinessApp(modules=(stock,), register_shared_resources=shared)
 | 原有资源失败 | 默认就绪 503。Nacos 强制注册失败时阻止启动 |
 
 开发前明确工具、Schema、服务、客户端、限额和错误码。参照 `standards/templates/service-feature-design.md`（派生时复制）和[验证与交付说明](guide.md)。检查模块配置、资源及协议的公开行为，不另建启动器或端口。删除 demo 时同步删除 `tests/test_demo.py`、`tests/test_contract_snapshot.py` 和 `tests/contracts/demo-tools.json`。
+
+## 受控执行与外部依赖（MCP-03）
+
+业务代码统一从 `app.extensions` 取得执行能力，不导入 `app.core.execution` 内部模块。
+
+- `ExecutionPolicy`：不可变执行策略。`with_overrides(**values)` 只接受已声明字段，`None` 表示继承，未知字段、非有限数字和超过硬上限的值都会被拒绝。硬上限为：总时限 60 秒、HTTP／异步并发 100、阻塞线程 32、查询 1000 条、解压后响应 10 MiB。
+- `CallRunner`：单资源调用控制。`run_async(operation)` 在取得并发名额后才创建并等待异步 operation；`run_blocking(operation)` 把同步 operation 交给有界线程，超时或取消只停止等待，线程真正结束后才归还名额。`async with runner.budget():` 提供一个跨多次 runner 调用的共享单调截止时间，内层只能缩短不能续期。
+- `BlockingExecutor`：受限线程执行器，业务路径通常只需经 `runner.run_blocking()` 提交，不绕过排队。
+- `HttpClient`：异步连接池。构造时注入 `base_url`、`policy`、服务端 `headers`、可替换的 `transport`；`start()/close()` 由资源生命周期调用。`get/post/request()` 只接受相对路径、白名单请求头和绑定参数，默认不跟随重定向、不自动重试，并按解压后的字节数限制响应；返回内容已缓冲、可读的 `httpx.Response`。
+- `QueryLimits(max_rows, overflow_mode)`：`truncate` 或 `reject`。`select(items, has_more=...)` 处理已有页，`collect(fetch_page)` 按可信游标分页并拒绝重复游标、缺失游标和无法确认完整性的页，`validate_requested(n)` 在发出请求前拒绝超限请求。业务模块仍负责固定查询、参数绑定、字段白名单与归属校验。
+- `DependencyError(code, execution_state, public_message)` 与 `DependencyErrorCode`、`ExecutionState`：代码、执行状态与安全文案相互独立。`not_sent` 表示可证明没有发送，`rejected` 表示上游明确拒绝，`completed` 表示已确认完成，`unknown` 表示无法确认上游执行结果。只把安全文案通过 `PublicToolError` 返回；资源异常（`Capability*`）保留原层次，并带有 `execution_state=not_sent`。
+
+配置映射：`MCP_DEPENDENCY_TIMEOUT_SECONDS`、`MCP_HTTP_CONNECT_TIMEOUT_SECONDS`、`MCP_HTTP_READ_TIMEOUT_SECONDS`、`MCP_HTTP_MAX_CONCURRENCY`、`MCP_ASYNC_MAX_CONCURRENCY`、`MCP_BLOCKING_MAX_WORKERS`、`MCP_QUEUE_MAX_SIZE`、`MCP_QUEUE_TIMEOUT_MS`、`MCP_QUERY_MAX_ROWS`、`MCP_HTTP_MAX_RESPONSE_BYTES`、`MCP_SHUTDOWN_TIMEOUT_SECONDS`。模块可用 `context.execution.with_overrides(...)` 在硬上限内收窄；关闭预算只由应用统一控制，模块不能延长。
+
+`ModuleContext.execution`、`ResourceRegistry.execution` 是同一份应用级策略；`registry.environment` 是 `resolved.app_env`，不再让模块自行读取环境变量。可选共享配置用 `BusinessApp(shared_settings_type=..., register_shared_resources=...)` 声明，字段以 `SHARED_` 为前缀加载；未声明时仍按原方式调用 `register_shared_resources(registry)`，已声明时调用 `register_shared_resources(registry, settings)`，不根据回调参数个数猜测。`configuration_keys()` 会把共享字段和 `SHARED_` 冲突纳入校验。
+
+`ToolRegistry.tool(..., strict_input=True)` 会在注册时读取该工具的公开输入定义，将顶层 `inputSchema.additionalProperties` 设为 `false`，并在 SDK 预处理前拒绝非对象、额外顶层字段和非原始字符串字段，只返回安全的 `Invalid tool arguments`。缺字段、空白和字段约束仍由同源 Pydantic 校验处理；未选择严格输入的工具行为不变。
+
+`MCP_SHUTDOWN_TIMEOUT_SECONDS` 是应用关闭阶段所有业务资源共享的等待预算：就绪先撤销，停止新准入并唤醒排队，再按同一绝对截止时间等待在途调用，预算耗尽时取消可取消的异步任务；退出 MCP 会话管理器后 `AppResources.close()` 仍按逆序释放，单项失败不阻断。同步线程晚结束前继续占用名额，资源的 `close()` 应等待 runner 空闲后再释放客户端。Linux `start.sh` 把它传给 `--timeout-graceful-shutdown`，并在 `.runtime/<project>.wait-seconds` 记录外层等待窗口；Windows 把同一预算写入启动记录并传给 worker 的 Job Object 等待逻辑。
+
+设备巡检示例位于根级 [`examples/equipment/`](../examples/equipment/README.md)，默认不注册、不进入发布包。它演示四种数据源共享同一 `EquipmentGateway` 接口、同一个 Service 与工具契约，以及严格输入、归属复核、受控查询和模拟数据环境隔离；验证入口为 `python examples/equipment/verify.py`。

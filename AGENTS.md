@@ -14,6 +14,7 @@ Windows 原生操作使用 [windows/](windows/README.md) 中的同名 PowerShell
 - 登记给调用方的地址由 NACOS_PUBLIC_HOST / NACOS_PUBLIC_PORT 决定，必须被 MCP_ALLOWED_HOSTS 覆盖，否则配置校验直接失败。Nacos 注册只在 core/nacos/ 实现，业务模块不感知；注册失败通过 /health/readiness 暴露，NACOS_REQUIRED 控制是否阻止启动。工具契约变化必须提升 APP_SERVICE_VERSION，密码只从环境注入。
 - 派生工程先读 [派生与注册指南](docs/onboarding.md)，在独立副本用 scripts/template.py init 和 check 初始化与检查，保留 template.json、来源提交和锁文件。派生身份以 application.json 为准。业务开发再读 [模块与开发边界](docs/structure.md)。
 - 新增功能先明确 Tool、Schema、Service、外部客户端、限额、错误码和测试，再编写代码。保留现有工具名称和输入输出契约，破坏性变更须在 docs/ 说明迁移方式。
+- 外部业务依赖统一使用 app.extensions 的 ExecutionPolicy、CallRunner、BlockingExecutor、HttpClient、QueryLimits 与 DependencyError；业务模块不导入 core.execution 内部实现。可选设备示例只在根级 examples/equipment/ 保存，默认不注册、不进入构建白名单；独立验收入口为 examples/equipment/verify.py。
 - 依赖源只在 uv.toml 配置，默认官方 PyPI。安装离线 export 后带哈希 sync；仅实际依赖变更时运行 install.sh --refresh-lock。
 - 人工使用根级 install.sh、verify.sh、build.sh [local|test|production]、start.sh local、restart.sh local、stop.sh、clean.sh。不绕过 PID 身份核验，不直接操作常驻进程或远程部署。
 - 完成前运行 verify.sh；协议变化必须用官方客户端覆盖 initialize/list/call、鉴权与错误行为。真实 Nacos 联调需要明确运行环境，单元测试使用假客户端。

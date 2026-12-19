@@ -261,6 +261,14 @@ python scripts/verify_nacos.py \
 
 ---
 
+## 11. 业务执行控制与可选示例
+
+多个模块共享客户端时，可在 `BusinessApp` 声明 `shared_settings_type`，字段使用 `SHARED_` 前缀加载；共享资源注册回调会收到 `(registry, settings)`。未声明时仍只传 `registry`，不根据回调参数个数推断。`context.execution` 与 `registry.execution` 是同一份不可变 `ExecutionPolicy`，`registry.environment` 是框架已解析的 `APP_ENV`。
+
+HTTP、异步 SDK、同步 SDK 和受控查询分别使用 `HttpClient`、`CallRunner.run_async`、`CallRunner.run_blocking`、`QueryLimits`。一次业务调用可用 `async with runner.budget():` 共享同一个截止时间，内层不能续期。新增的 11 个 `MCP_*` 公共配置及硬上限见[使用与配置指南](guide.md)。
+
+模板根级 `examples/equipment/` 提供完整的设备巡检示例和启用步骤：它默认不注册、不入包，只有复制到自己派生工程的 `src/app/modules/` 并合并三份环境配置后才启用。示例使用 `equipment` 服务名、定义版本 `1.2`、`status` 与 `alarms` 两个只读工具；`EQUIPMENT_SOURCE` 可在 `http`、`async_sdk`、`sync_sdk`、`query` 间切换，模拟数据只允许 `APP_ENV=local`。在模板仓库运行 `.venv/bin/python examples/equipment/verify.py` 会独立验收启用、快照、构建和解包调用；详见[设备示例](../examples/equipment/README.md)。
+
 ## 一页速查
 
 ```text

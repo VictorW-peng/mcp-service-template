@@ -9,6 +9,7 @@ from pydantic import Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 from dotenv import dotenv_values
 
+from app.core.execution.policy import ExecutionPolicy
 from app.core.identity import metrics_namespace, project_identity
 
 SERVICE_ROOT = Path(__file__).resolve().parents[3]
@@ -75,6 +76,18 @@ class Settings(ModuleSettings):
         pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$",
     )
 
+    mcp_dependency_timeout_seconds: float = Field(default=10.0, gt=0, le=60, allow_inf_nan=False)
+    mcp_http_connect_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+    mcp_http_read_timeout_seconds: float = Field(default=8.0, gt=0, allow_inf_nan=False)
+    mcp_http_max_concurrency: int = Field(default=20, ge=1, le=100)
+    mcp_async_max_concurrency: int = Field(default=20, ge=1, le=100)
+    mcp_blocking_max_workers: int = Field(default=4, ge=1, le=32)
+    mcp_queue_max_size: int = Field(default=20, ge=0)
+    mcp_queue_timeout_ms: int = Field(default=500, ge=0)
+    mcp_query_max_rows: int = Field(default=100, ge=1, le=1000)
+    mcp_http_max_response_bytes: int = Field(default=2 * 1024 * 1024, ge=1, le=10 * 1024 * 1024)
+    mcp_shutdown_timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
+
     nacos_enabled: bool = False
     nacos_server_addr: str = ""
     nacos_namespace: str = "public"
@@ -122,6 +135,22 @@ class Settings(ModuleSettings):
                     "add the host:port pattern or fix NACOS_PUBLIC_HOST / NACOS_PUBLIC_PORT"
                 )
         return self
+
+
+def build_execution_policy(settings: "Settings") -> ExecutionPolicy:
+    """Translate the validated flat settings into the immutable execution contract."""
+    return ExecutionPolicy(
+        timeout_seconds=settings.mcp_dependency_timeout_seconds,
+        http_connect_timeout_seconds=settings.mcp_http_connect_timeout_seconds,
+        http_read_timeout_seconds=settings.mcp_http_read_timeout_seconds,
+        http_max_concurrency=settings.mcp_http_max_concurrency,
+        async_max_concurrency=settings.mcp_async_max_concurrency,
+        blocking_max_workers=settings.mcp_blocking_max_workers,
+        queue_max_size=settings.mcp_queue_max_size,
+        queue_timeout_ms=settings.mcp_queue_timeout_ms,
+        query_max_rows=settings.mcp_query_max_rows,
+        http_max_response_bytes=settings.mcp_http_max_response_bytes,
+    )
 
 
 def environment_files(environment: str) -> tuple[Path, Path]:

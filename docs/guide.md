@@ -12,6 +12,7 @@ mcp-service-template/
       application.py        应用装配与 lifespan
       config.py             核心配置与模块配置基类
       resources.py          共享资源生命周期与就绪状态
+      execution/            策略、并发、超时、HTTP 客户端与受控查询
       security.py           入口鉴权与请求 ID
       tool_contract.py      工具输入契约规范化、比较与快照
       nacos/                注册编排、SDK 适配与失败分类
@@ -24,6 +25,7 @@ mcp-service-template/
         service.py          业务逻辑
         errors.py           错误码
     observability/          日志和指标
+  examples/equipment/       可选设备巡检示例（默认不注册、不入包）
   tests/                    单元、装配与 MCP 协议测试
   scripts/                  生命周期公共函数、打包器、Nacos 验收脚本
   windows/                  Windows 原生入口
@@ -105,3 +107,29 @@ build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项�
 在模板开发目录运行 `.venv/bin/python scripts/verify_derivation.py`，Windows 使用 `.venv-windows\Scripts\python.exe scripts/verify_derivation.py` 并预备离线安装缓存。脚本在临时副本初始化、删除 demo、装入双模块，再删除一个模块。两轮均运行通用验证和官方客户端，最后构建 local、核验归档和包内校验和、解包并直连。直连显式关闭 `NACOS_ENABLED`、`NACOS_REQUIRED`。发布包携带 `template.json` 和存在时的 `application.json`，派生验收入口及夹具只随开发源码提供。
 
 本工程在自己的目录独立构建和交付，没有仓库根统一发布层。迁移差异和客户端切换方式见 docs/structure.md。
+
+## 业务接入与执行控制（MCP-03）
+
+`app.extensions` 追加导出 `ExecutionPolicy`、`CallRunner`、`HttpClient`、`BlockingExecutor`、`QueryLimits`、`DependencyError`、`DependencyErrorCode`、`ExecutionState`（以及分页模型 `QueryPage`、`QueryWindow`）。模块装配时通过 `context.execution`、`registry.execution`、`registry.environment` 使用同一份应用策略和有效环境；共享配置可用 `BusinessApp.shared_settings_type` 以 `SHARED_` 前缀声明。接口用法见 [模块边界](structure.md#受控执行与外部依赖mcp-03) 与设备示例。
+
+新增的公共配置均为非敏感，三份标准配置与 `FRAMEWORK_KEYS` 同步维护：
+
+| 变量 | 默认值 | 含义 |
+| --- | ---: | --- |
+| `MCP_DEPENDENCY_TIMEOUT_SECONDS` | 10 | 单次依赖调用总预算（秒），硬上限 60 |
+| `MCP_HTTP_CONNECT_TIMEOUT_SECONDS` | 3 | HTTP 连接超时（秒），受剩余预算约束 |
+| `MCP_HTTP_READ_TIMEOUT_SECONDS` | 8 | HTTP 读取超时（秒），受剩余预算约束 |
+| `MCP_HTTP_MAX_CONCURRENCY` | 20 | 单个 HTTP 资源并发数（1–100） |
+| `MCP_ASYNC_MAX_CONCURRENCY` | 20 | 单个异步 SDK/查询资源并发数（1–100） |
+| `MCP_BLOCKING_MAX_WORKERS` | 4 | 单个阻塞执行器线程数（1–32） |
+| `MCP_QUEUE_MAX_SIZE` | 20 | 每资源最大排队数，0 表示不排队 |
+| `MCP_QUEUE_TIMEOUT_MS` | 500 | 最大排队等待（毫秒） |
+| `MCP_QUERY_MAX_ROWS` | 100 | 受控查询默认最多返回条数（1–1000） |
+| `MCP_HTTP_MAX_RESPONSE_BYTES` | 2097152 | 解压后响应字节上限（1–10485760） |
+| `MCP_SHUTDOWN_TIMEOUT_SECONDS` | 15 | 所有业务资源共享的关闭等待预算（秒） |
+
+严格输入用 `ToolRegistry.tool(..., strict_input=True)` 显式选择，公开 `inputSchema.additionalProperties=false`，并在 SDK 预处理前拒绝额外字段和原始非字符串字段；未选择时保持原 demo 工具的默认行为。
+
+设备巡检示例的启用、配置片段、两个工具契约、四种数据源和独立验收见 [设备示例](../examples/equipment/README.md)。在模板仓库执行 `.venv/bin/python examples/equipment/verify.py`，会在临时派生副本跑四种 local 模式、快照、构建、校验和与解包后的官方客户端调用；默认 `verify.sh` 不扫描根 `examples/`，也不把示例打入包。
+
+关闭阶段先撤销就绪并禁止新准入，清空排队，在 `MCP_SHUTDOWN_TIMEOUT_SECONDS` 的共享预算内等待在途调用，超时后取消可取消的异步任务；随后退出 MCP 会话管理器、逆序释放资源。Linux 启动脚本同时传入 `--timeout-graceful-shutdown`，Windows 把同一预算记录进启动状态并传给 Job Object 等待窗口；进程归属核验保持不变。

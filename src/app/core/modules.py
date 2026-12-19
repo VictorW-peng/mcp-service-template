@@ -2,12 +2,13 @@
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Generic, TypeVar
 
 from mcp.server.fastmcp import FastMCP
 
 from app.core.config import ModuleSettings, Settings, read_settings
+from app.core.execution.policy import ExecutionPolicy
 from app.core.resources import AppResources, ResourceAccess, ResourceRegistry
 from app.core.tools import ToolRegistry
 
@@ -23,6 +24,7 @@ class ModuleContext(Generic[T]):
     module_name: str
     settings: T
     resources: ResourceAccess
+    execution: ExecutionPolicy = field(default_factory=ExecutionPolicy)
 
 
 @dataclass(frozen=True)
@@ -38,12 +40,24 @@ class ModuleDefinition(Generic[T]):
 class BusinessApp:
     modules: tuple[ModuleDefinition[Any], ...] = ()
     register_shared_resources: Callable[[ResourceRegistry], None] | None = None
+    shared_settings_type: type[ModuleSettings] | None = None
 
 
 def configuration_keys(business: BusinessApp) -> set[str]:
     names = set()
     owners = {field.upper(): field for field in Settings.model_fields}
     reserved = {key.split("_")[0].lower() for key in owners} | {"shared"}
+    shared_model = business.shared_settings_type
+    if shared_model is not None:
+        if not (isinstance(shared_model, type) and issubclass(shared_model, ModuleSettings)):
+            raise ValueError("shared_settings_type must be a ModuleSettings subclass")
+        for field_name, info in shared_model.model_fields.items():
+            key = f"SHARED_{field_name}".upper()
+            if info.validation_alias is not None:
+                raise ValueError(f"setting aliases are not supported: {key}")
+            if key in owners:
+                raise ValueError(f"duplicate setting: {key} ({owners[key]}, shared.{field_name})")
+            owners[key] = f"shared.{field_name}"
     for module in business.modules:
         if (
             not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", module.name)
@@ -54,35 +68,52 @@ def configuration_keys(business: BusinessApp) -> set[str]:
             raise DuplicateModuleError(f"duplicate module: {module.name}")
         names.add(module.name)
         model = module.settings_type or ModuleSettings
-        for field, info in model.model_fields.items():
-            key = f"{module.name}_{field}".upper()
+        for field_name, info in model.model_fields.items():
+            key = f"{module.name}_{field_name}".upper()
             if info.validation_alias is not None:
                 raise ValueError(f"setting aliases are not supported: {key}")
             if key in owners:
-                raise ValueError(f"duplicate setting: {key} ({owners[key]}, {module.name}.{field})")
-            owners[key] = f"{module.name}.{field}"
+                raise ValueError(f"duplicate setting: {key} ({owners[key]}, {module.name}.{field_name})")
+            owners[key] = f"{module.name}.{field_name}"
     return set(owners)
 
 
 def assemble(
-    mcp: FastMCP, business: BusinessApp, environment: str, resources: AppResources
+    mcp: FastMCP,
+    business: BusinessApp,
+    environment: str,
+    resources: AppResources,
+    execution: ExecutionPolicy | None = None,
 ) -> tuple[str, ...]:
     configuration_keys(business)
+    policy = execution if execution is not None else ExecutionPolicy()
     configs = {
         module.name: read_settings(
             module.settings_type or ModuleSettings, environment, f"{module.name.upper()}_"
         )
         for module in business.modules
     }
+    shared_settings = None
+    if business.shared_settings_type is not None:
+        shared_settings = read_settings(business.shared_settings_type, environment, "SHARED_")
     if business.register_shared_resources:
-        business.register_shared_resources(ResourceRegistry("shared", resources))
+        shared_registry = ResourceRegistry(
+            "shared", resources, execution=policy, environment=environment
+        )
+        if business.shared_settings_type is not None:
+            business.register_shared_resources(shared_registry, shared_settings)
+        else:
+            business.register_shared_resources(shared_registry)
     contexts = {}
     for module in business.modules:
         name = module.name
         if module.register_resources:
-            module.register_resources(ResourceRegistry(name, resources), configs[name])
+            module.register_resources(
+                ResourceRegistry(name, resources, execution=policy, environment=environment),
+                configs[name],
+            )
         access = ResourceAccess(name, module.shared_resources, resources)
-        contexts[name] = ModuleContext(name, configs[name], access)
+        contexts[name] = ModuleContext(name, configs[name], access, policy)
     owners: dict[str, str] = {}
     for module in business.modules:
         module.register_tools(ToolRegistry(mcp, module.name, owners), contexts[module.name])

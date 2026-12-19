@@ -24,7 +24,18 @@ def isolated_configuration(tmp_path, monkeypatch):
 
     for key in os.environ:
         if key.upper().startswith(
-            ("APP_", "SERVER_", "MCP_", "NACOS_", "SECURITY_", "OBSERVABILITY_", "ALPHA_", "BETA_")
+            (
+                "APP_",
+                "SERVER_",
+                "MCP_",
+                "NACOS_",
+                "SECURITY_",
+                "OBSERVABILITY_",
+                "ALPHA_",
+                "BETA_",
+                "EQUIPMENT_",
+                "SHARED_",
+            )
         ):
             monkeypatch.delenv(key)
     monkeypatch.setattr(config, "SERVICE_ROOT", tmp_path)

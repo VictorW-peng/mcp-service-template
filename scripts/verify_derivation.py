@@ -30,6 +30,8 @@ def run(root, *args, probe=False):
                 "OBSERVABILITY_",
                 "ALPHA_",
                 "BETA_",
+                "EQUIPMENT_",
+                "SHARED_",
                 "PYTHON",
                 "VIRTUAL_ENV",
                 "UV_PROJECT_ENVIRONMENT",

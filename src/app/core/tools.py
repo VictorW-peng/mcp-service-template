@@ -1,5 +1,6 @@
 """Preserve SDK tool metadata while limiting public failures to safe messages."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import inspect
 
@@ -15,8 +16,38 @@ class PublicToolError(RuntimeError):
     """An adapter has explicitly translated a failure into a safe public message."""
 
 
+@dataclass(frozen=True)
+class _StrictInput:
+    allowed: frozenset[str]
+    string_fields: frozenset[str]
+
+
 class ServiceMCP(FastMCP):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._strict_inputs: dict[str, _StrictInput] = {}
+
+    def enable_strict_input(
+        self, name: str, allowed: frozenset[str], string_fields: frozenset[str]
+    ) -> None:
+        self._strict_inputs[name] = _StrictInput(allowed, string_fields)
+
+    def _strict_arguments_ok(self, arguments, spec: _StrictInput) -> bool:
+        if arguments is None:
+            arguments = {}
+        if not isinstance(arguments, Mapping):
+            return False
+        if set(arguments) - spec.allowed:
+            return False
+        for name in spec.string_fields:
+            if name in arguments and not isinstance(arguments[name], str):
+                return False
+        return True
+
     async def call_tool(self, name, arguments):
+        spec = self._strict_inputs.get(name)
+        if spec is not None and not self._strict_arguments_ok(arguments, spec):
+            raise ToolError("Invalid tool arguments") from None
         try:
             return await super().call_tool(name, arguments)
         except ToolError as exc:
@@ -81,6 +112,7 @@ class ToolRegistry:
         *,
         metadata: ToolMetadata | None = None,
         description: str | None = None,
+        strict_input: bool = False,
         **options,
     ):
         def register(fn):
@@ -98,6 +130,8 @@ class ToolRegistry:
             text = description if description is not None else inspect.getdoc(fn)
             if text is None or not text.strip():
                 raise ValueError(f"tool {public} needs a non-empty description or docstring")
+            if not isinstance(strict_input, bool):
+                raise ValueError(f"tool {public} strict_input must be a boolean")
             self._mcp.add_tool(
                 fn,
                 name=public,
@@ -106,6 +140,21 @@ class ToolRegistry:
                 **options,
             )
             self._owners[public] = self._owner
+            if strict_input:
+                self._enable_strict_input(public)
             return fn
 
         return register
+
+    def _enable_strict_input(self, public: str) -> None:
+        tool = self._mcp._tool_manager.get_tool(public)
+        if tool is None:
+            raise RuntimeError(f"registered tool is unavailable: {public}")
+        properties = dict(tool.parameters.get("properties", {}))
+        tool.parameters["additionalProperties"] = False
+        string_fields = frozenset(
+            name
+            for name, schema in properties.items()
+            if isinstance(schema, dict) and schema.get("type") == "string"
+        )
+        self._mcp.enable_strict_input(public, frozenset(properties), string_fields)

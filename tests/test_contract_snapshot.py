@@ -18,7 +18,17 @@ def run_cli(*args):
         name: value
         for name, value in os.environ.items()
         if not name.upper().startswith(
-            ("APP_", "SERVER_", "MCP_", "NACOS_", "SECURITY_", "OBSERVABILITY_", "DEMO_")
+            (
+                "APP_",
+                "SERVER_",
+                "MCP_",
+                "NACOS_",
+                "SECURITY_",
+                "OBSERVABILITY_",
+                "DEMO_",
+                "EQUIPMENT_",
+                "SHARED_",
+            )
         )
     }
     return subprocess.run(

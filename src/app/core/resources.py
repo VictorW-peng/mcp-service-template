@@ -9,6 +9,9 @@ import inspect
 import re
 from typing import Any, Protocol
 
+from app.core.execution.errors import ExecutionState
+from app.core.execution.policy import ExecutionPolicy
+
 
 LifecycleCallback = Callable[[], Awaitable[None] | None]
 
@@ -23,7 +26,7 @@ class DuplicateResourceError(ValueError):
 
 
 class CapabilityUnavailableError(RuntimeError):
-    pass
+    execution_state = ExecutionState.NOT_SENT
 
 
 class CapabilityDisabledError(CapabilityUnavailableError):
@@ -70,6 +73,7 @@ class AppResources:
 
     def __init__(self) -> None:
         self._entries: dict[str, _ResourceEntry] = {}
+        self._closing = False
 
     def register(
         self,
@@ -99,6 +103,7 @@ class AppResources:
         )
 
     async def start(self) -> None:
+        self._closing = False
         for name, entry in self._entries.items():
             if entry.status == CapabilityStatus.ERROR and entry.required:
                 await self.close()
@@ -140,6 +145,7 @@ class AppResources:
                 entry.value = None
 
     async def close(self) -> None:
+        self._closing = True
         for entry in reversed(self._entries.values()):
             if entry.status == CapabilityStatus.READY:
                 await self._release(entry)
@@ -165,6 +171,8 @@ class AppResources:
         entry = self._entries[name]
         if not entry.enabled:
             raise CapabilityDisabledError(name)
+        if self._closing:
+            raise CapabilityNotReadyError(name)
         if entry.startup_failed:
             raise CapabilityStartupError(name)
         if entry.status != CapabilityStatus.READY or entry.value is None:
@@ -183,9 +191,18 @@ class AppResources:
 class ResourceRegistry:
     """Registration only. Names include the shared or private namespace."""
 
-    def __init__(self, owner: str, resources: AppResources) -> None:
+    def __init__(
+        self,
+        owner: str,
+        resources: AppResources,
+        *,
+        execution: ExecutionPolicy | None = None,
+        environment: str = "local",
+    ) -> None:
         self._owner = owner
         self._resources = resources
+        self.execution = execution if execution is not None else ExecutionPolicy()
+        self.environment = environment
 
     def register(
         self,

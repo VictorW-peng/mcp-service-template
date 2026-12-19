@@ -1,6 +1,18 @@
 """Public business extension interface."""
 
 from app.core.config import ModuleSettings
+from app.core.execution import (
+    BlockingExecutor,
+    CallRunner,
+    DependencyError,
+    DependencyErrorCode,
+    ExecutionPolicy,
+    ExecutionState,
+    HttpClient,
+    QueryLimits,
+    QueryPage,
+    QueryWindow,
+)
 from app.core.modules import BusinessApp, DuplicateModuleError, ModuleContext, ModuleDefinition
 from app.core.resources import (
     CapabilityDisabledError,
@@ -14,6 +26,16 @@ from app.core.resources import (
 from app.core.tools import DuplicateToolError, PublicToolError, ToolMetadata, ToolRegistry
 
 __all__ = [
+    "BlockingExecutor",
+    "CallRunner",
+    "DependencyError",
+    "DependencyErrorCode",
+    "ExecutionPolicy",
+    "ExecutionState",
+    "HttpClient",
+    "QueryLimits",
+    "QueryPage",
+    "QueryWindow",
     "CapabilityDisabledError",
     "CapabilityNotReadyError",
     "CapabilityStartupError",

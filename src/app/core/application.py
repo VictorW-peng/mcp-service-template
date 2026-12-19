@@ -1,12 +1,14 @@
 """One ASGI application, one MCP transport, and one shared resource lifecycle."""
 
 from contextlib import asynccontextmanager
+from dataclasses import replace
 
 from fastapi import FastAPI
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
-from app.core.config import Settings, load_settings
+from app.core.config import Settings, build_execution_policy, load_settings
+from app.core.execution.runner import ExecutionSupervisor
 from app.core.modules import BusinessApp, assemble
 from app.core.nacos.client import build_nacos_client
 from app.core.nacos.registry import NacosRegistry
@@ -45,6 +47,10 @@ def create_app(
     resolved = settings or load_settings()
     configure_logging(resolved.observability_log_level)
     shared = resources or AppResources()
+    supervisor = ExecutionSupervisor(resolved.mcp_shutdown_timeout_seconds)
+    execution = replace(
+        build_execution_policy(resolved), _supervisor=supervisor
+    )
     mcp = ServiceMCP(
         name=resolved.app_service_name,
         instructions=f"{resolved.app_service_name} MCP tools",
@@ -57,7 +63,7 @@ def create_app(
             allowed_origins=resolved.mcp_allowed_origins,
         ),
     )
-    module_names = assemble(mcp, business, resolved.app_env, shared)
+    module_names = assemble(mcp, business, resolved.app_env, shared, execution=execution)
     registry = NacosRegistry(
         settings=resolved,
         service_name=resolved.app_service_name,
@@ -92,6 +98,7 @@ def create_app(
                     yield
                 finally:
                     app.state.ready = False
+                    await supervisor.shutdown()
         finally:
             await shared.close()
 
@@ -101,6 +108,8 @@ def create_app(
     app.state.resources = shared
     app.state.modules = module_names
     app.state.registry = registry
+    app.state.execution_policy = execution
+    app.state.execution_supervisor = supervisor
 
     @app.get("/health")
     @app.get("/health/liveness")
