@@ -43,7 +43,7 @@
 
 元数据均为 `_meta["app/tool_error"]` 的完整四键集合 `code/execution_state/request_id/business_code`，且 `content` 只有一个安全文本块。`request_id` 不等于 HTTP 请求标识。
 
-**实际次数：** 客户端记录 `{"status":1,"alarms":4}`，服务端计数完全一致（status 数据 1 次；alarms 正常/空集/非法参数/越权各 1 次）。每个客户端调用恰好产生 1 次服务端执行，没有自动重发。
+**实际次数（客户端观察）：** 客户端探针记录 `{"status":1,"alarms":4}`：status 数据 1 次；alarms 正常/空集/非法参数/越权各 1 次。每个客户端调用只发起 1 次 `client.session.call_tool`，没有自动重发。
 **凭据正反例：** 无凭据 POST = 401，错误 bearer token POST = 401；正确 bearer token 的 2.3.0 Client 调用全部成功返回上述结果。
 
 ## T53 · 缺失/非法元数据的安全降级
@@ -57,7 +57,7 @@
 | 合法码但非法 `execution_state=in_progress` | `is_error=true` | failure，code=DEPENDENCY_TIMEOUT，state 归一为 unknown，degraded=true |
 | `is_error=false` 但 `structured_content` 缺失 | 无成功数据 | classification=invalid_success，degraded=true（不推断成功） |
 
-服务端逐项计数各 1 次（`fault_missing_metadata`、`fault_unknown_code`、`fault_invalid_state`、`fault_missing_success`），无重放。此结论仅为“客户端专项”；Agent 的实际模型消费与五类反馈留待后续联合验收，不在这里宣称通过。
+客户端探针记录四个故障工具各 1 次调用（`fault_missing_metadata`、`fault_unknown_code`、`fault_invalid_state`、`fault_missing_success`），无重放。此结论仅为“客户端专项”；Agent 的实际模型消费与五类反馈留待后续联合验收，不在这里宣称通过。
 
 ## 两种超时
 
@@ -65,7 +65,7 @@
 
 | 情形 | 注入 | 结果 |
 | --- | --- | --- |
-| 依赖超时 | 本地慢上游延迟 15s；客户端调用预算 20s | 8.01s 收到 `is_error=true`、`code=DEPENDENCY_TIMEOUT`、`execution_state=unknown`，安全文本含“未知”和“请勿自动重试”，`structured_content=null`；服务端只计 1 次 alarms |
-| 客户端先超时 | 同一个慢上游；`asyncio.timeout(1)` 包住 `client.session.call_tool` | 1.0s 抛内置 `TimeoutError`，没有收到 `CallToolResult`；随后 `client.list_tools()` 仍成功（会话可用）；服务端该次仍只计 1 次 alarms，未自动重试 |
+| 依赖超时 | 本地慢上游延迟 15s；客户端调用预算 20s | 8.01s 收到 `is_error=true`、`code=DEPENDENCY_TIMEOUT`、`execution_state=unknown`，安全文本含“未知”和“请勿自动重试”，`structured_content=null`；客户端记录 alarms 调用 1 次 |
+| 客户端先超时 | 同一个慢上游；`asyncio.timeout(1)` 包住 `client.session.call_tool` | 1.0s 抛内置 `TimeoutError`，没有收到 `CallToolResult`；随后 `client.list_tools()` 仍成功（会话可用）；客户端记录本次调用尝试 1 次，未自动重试 |
 
-超时套件结束时服务端总计数 `{"alarms":2}`（依赖超时 1 次 + 客户端先超时 1 次）。客户端先超时后等待晚到的服务端响应收尾，再关闭 transport，避免把早已取消的请求误报为新的调用结果。
+超时套件客户端记录的总尝试数为 `{"alarms":2}`（依赖超时 1 次 + 客户端先超时 1 次）。客户端先超时后等待晚到的服务端响应收尾，再关闭 transport，避免把早已取消的请求误报为新的调用结果。

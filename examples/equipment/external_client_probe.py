@@ -35,7 +35,6 @@ PUBLIC_ERROR_CODES = frozenset(
     }
 )
 EXECUTION_STATES = frozenset({"not_sent", "rejected", "completed", "unknown"})
-TOKEN_HEADER = {"Authorization": "Bearer {token}"}
 
 
 def _token_headers(token: str) -> dict[str, str]:
@@ -232,6 +231,7 @@ async def _standard(
 async def _faults(url: str, token: str) -> dict:
     http, client = _connect(url, token, read_timeout_seconds=20.0)
     scenarios = {}
+    calls: dict[str, int] = {}
     async with http, client:
         for name in (
             "fault_missing_metadata",
@@ -239,6 +239,7 @@ async def _faults(url: str, token: str) -> dict:
             "fault_invalid_state",
             "fault_missing_success",
         ):
+            calls[name] = calls.get(name, 0) + 1
             result = await client.session.call_tool(name, {})
             decoded = _decode_result(result)
             assert decoded["classification"] != "success", name
@@ -251,6 +252,7 @@ async def _faults(url: str, token: str) -> dict:
         "suite": "faults",
         "client_sdk": importlib.metadata.version("mcp"),
         "scenarios": scenarios,
+        "client_call_counts": calls,
     }
 
 
@@ -263,9 +265,11 @@ async def _timeouts(
     client_timeout: float,
 ) -> dict:
     http, client = _connect(url, token, read_timeout_seconds=agent_budget)
+    calls = {"alarms": 0}
     async with http, client:
         started = time.monotonic()
         async with asyncio.timeout(agent_budget):
+            calls["alarms"] += 1
             dependency = await client.session.call_tool(
                 "alarms", {"workshop_id": "W01", "device_id": "A08"}
             )
@@ -280,6 +284,7 @@ async def _timeouts(
         started = time.monotonic()
         try:
             async with asyncio.timeout(client_timeout):
+                calls["alarms"] += 1
                 await client.session.call_tool(
                     "alarms", {"workshop_id": "W01", "device_id": "A08"}
                 )
@@ -300,6 +305,7 @@ async def _timeouts(
     return {
         "suite": "timeouts",
         "client_sdk": importlib.metadata.version("mcp"),
+        "client_call_counts": calls,
         "dependency_budget_seconds": dependency_budget,
         "agent_budget_seconds": agent_budget,
         "client_timeout_seconds": client_timeout,

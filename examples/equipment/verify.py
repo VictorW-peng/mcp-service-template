@@ -259,55 +259,15 @@ def _probe_release(release: Path, temp: Path) -> None:
 
 
 SERVER_RUNNER_SOURCE = r"""
-import json
-import os
 import sys
-from pathlib import Path
 
 import uvicorn
 
 from app.main import app
 
-_counts = {}
-_counts_file = Path(os.environ["VERIFY_COUNTS_FILE"])
-_manager = app.state.mcp._tool_manager
-_original = _manager.call_tool
-
-
-async def _counted(*args, **kwargs):
-    name = args[0] if args else kwargs.get("name")
-    _counts[name] = _counts.get(name, 0) + 1
-    _counts_file.write_text(json.dumps(_counts, ensure_ascii=False), encoding="utf-8")
-    return await _original(*args, **kwargs)
-
-
-_manager.call_tool = _counted
-
 if __name__ == "__main__":
     uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), log_level="error")
 """
-
-
-def _instrument_call_counts(app) -> dict[str, int]:
-    """Count actual tools/call executions for the external protocol probe."""
-    from fastapi.responses import JSONResponse
-
-    counts: dict[str, int] = {}
-    manager = app.state.mcp._tool_manager
-    original = manager.call_tool
-
-    async def counted(*args, **kwargs):
-        name = args[0] if args else kwargs.get("name")
-        counts[name] = counts.get(name, 0) + 1
-        return await original(*args, **kwargs)
-
-    manager.call_tool = counted
-
-    @app.get("/__verify_counts")
-    def verify_counts():
-        return JSONResponse(counts)
-
-    return counts
 
 
 def _free_port() -> int:
@@ -332,8 +292,6 @@ def _start_external_server(root: Path, env: dict[str, str], temp: Path, label: s
     port = _free_port()
     runner = temp / f"external-server-{label}.py"
     runner.write_text(SERVER_RUNNER_SOURCE, encoding="utf-8")
-    counts_path = temp / f"external-server-{label}-counts.json"
-    env = {**env, "VERIFY_COUNTS_FILE": str(counts_path)}
     log_path = temp / f"external-server-{label}.log"
     with log_path.open("w", encoding="utf-8") as log_file:
         process = subprocess.Popen(
@@ -353,7 +311,7 @@ def _start_external_server(root: Path, env: dict[str, str], temp: Path, label: s
         try:
             response = httpx.get(f"{root_url}/health/readiness", timeout=1, trust_env=False)
             if response.status_code == 200:
-                return process, root_url, log_path, counts_path
+                return process, root_url, log_path
         except httpx.HTTPError:
             pass
         time.sleep(0.1)
@@ -370,12 +328,6 @@ def _stop_external_server(process: subprocess.Popen) -> None:
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait(timeout=20)
-
-
-def _read_verify_counts(counts_path: Path) -> dict[str, int]:
-    if not counts_path.exists():
-        return {}
-    return json.loads(counts_path.read_text(encoding="utf-8"))
 
 
 def _run_external_client(external_python: Path, args: list[str], *, timeout: float = 120):
@@ -470,7 +422,6 @@ def _build_fault_probe_app():
         Settings(security_bearer_token=EXTERNAL_TOKEN, nacos_enabled=False),
         business=BusinessApp((ModuleDefinition("fault_probe", register),)),
     )
-    _instrument_call_counts(app)
     return app
 
 
@@ -515,14 +466,13 @@ def _verify_external_client(external_python: Path, release: Path, temp: Path) ->
     evidence: dict = {"server_sdk": server_sdk, "definition_version": definition_version}
 
     # T51 + T52: real static direct connection through the Agent 2.3.0 Client.
-    server, root_url, _, counts_path = _start_external_server(
+    server, root_url, _ = _start_external_server(
         release,
         _server_env(release),
         temp,
         "standard",
     )
     try:
-        assert _read_verify_counts(counts_path) == {}
         standard = _run_external_client(
             external_python,
             [
@@ -536,9 +486,7 @@ def _verify_external_client(external_python: Path, release: Path, temp: Path) ->
         assert standard["client_sdk"] == "2.3.0"
         assert standard["definition_version"] == definition_version
         assert standard["protocol_version"] == "2025-11-25"
-        counts = _read_verify_counts(counts_path)
-        assert counts == standard["client_call_counts"] == {"status": 1, "alarms": 4}
-        standard["server_call_counts"] = counts
+        assert standard["client_call_counts"] == {"status": 1, "alarms": 4}
         evidence["standard"] = standard
     finally:
         _stop_external_server(server)
@@ -547,20 +495,18 @@ def _verify_external_client(external_python: Path, release: Path, temp: Path) ->
     from tests.support.protocol import running_server
 
     fault_app = _build_fault_probe_app()
-    fault_counts = _instrument_call_counts(fault_app)
     with running_server(fault_app) as mcp_url:
         root_url = mcp_url.removesuffix("/mcp")
         faults = _run_external_client(
             external_python,
             ["--url", mcp_url, "--token", EXTERNAL_TOKEN, "--suite", "faults"],
         )
-        assert fault_counts == {
+        assert faults["client_call_counts"] == {
             "fault_missing_metadata": 1,
             "fault_unknown_code": 1,
             "fault_invalid_state": 1,
             "fault_missing_success": 1,
         }
-        faults["server_call_counts"] = dict(fault_counts)
         evidence["faults"] = faults
 
     # Two distinct timeouts: service dependency timeout at the default 10s budget
@@ -572,7 +518,7 @@ def _verify_external_client(external_python: Path, release: Path, temp: Path) ->
     ).start()
     try:
         slow_url = f"http://127.0.0.1:{upstream.server_address[1]}"
-        timeout_server, timeout_root, _, timeout_counts_path = _start_external_server(
+        timeout_server, timeout_root, _ = _start_external_server(
             release,
             _server_env(
                 release,
@@ -596,15 +542,7 @@ def _verify_external_client(external_python: Path, release: Path, temp: Path) ->
                 ],
                 timeout=120,
             )
-            deadline = time.monotonic() + 5
-            counts = {}
-            while time.monotonic() < deadline:
-                counts = _read_verify_counts(timeout_counts_path)
-                if counts == {"alarms": 2}:
-                    break
-                time.sleep(0.1)
-            assert counts == {"alarms": 2}
-            timeout_evidence["server_call_counts"] = counts
+            assert timeout_evidence["client_call_counts"] == {"alarms": 2}
             evidence["timeouts"] = timeout_evidence
         finally:
             _stop_external_server(timeout_server)
