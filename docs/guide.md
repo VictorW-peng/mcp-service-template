@@ -13,7 +13,8 @@ mcp-service-template/
       config.py             核心配置与模块配置基类
       resources.py          共享资源生命周期与就绪状态
       security.py           入口鉴权与请求 ID
-      nacos/                注册编排、SDK 适配、契约比较、失败分类
+      tool_contract.py      工具输入契约规范化、比较与快照
+      nacos/                注册编排、SDK 适配与失败分类
     modules/
       application.py        显式业务模块清单
       demo/
@@ -96,6 +97,8 @@ test/production 默认启用，local 默认关闭。启动时按 APP_SERVICE_NAM
 ## 测试与交付
 
 verify.sh 在同一个环境执行 Ruff 和全部 pytest。单元测试覆盖配置校验、工具限额、契约比较和失败分类；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，并验证鉴权、未知工具和限额错误。
+
+发布前运行 `python scripts/contract_snapshot.py`：它使用 local 设置并关闭 Nacos，把当前 `tools/list` 与 `tests/contracts/demo-tools.json` 比较；有差异时输出 unified diff 并以非零退出，只有 `--write` 才更新快照。工具元数据与 annotations 不属于 Nacos 的输入契约比较，由这份受版本控制的快照审阅。
 
 build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项目名>-<版本>-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本、文档和 Windows 入口，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
 

@@ -9,10 +9,10 @@ from starlette.responses import JSONResponse
 from app.core.config import Settings, load_settings
 from app.core.modules import BusinessApp, assemble
 from app.core.nacos.client import build_nacos_client
-from app.core.nacos.contract import ToolSpec
 from app.core.nacos.registry import NacosRegistry
 from app.core.resources import AppResources
 from app.core.security import RequestSecurityMiddleware
+from app.core.tool_contract import ToolSpec
 from app.core.tools import ServiceMCP
 from app.observability.http import install_metrics_endpoint
 from app.observability.logging import configure_logging

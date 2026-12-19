@@ -3,9 +3,10 @@ import asyncio
 import pytest
 
 from app.core.config import Settings
-from app.core.nacos.contract import ServerDefinition, ToolSpec
+from app.core.nacos.contract import ServerDefinition
 from app.core.nacos.errors import NacosConfigError, NacosConflictError
 from app.core.nacos.registry import NacosRegistry
+from app.core.tool_contract import ToolSpec
 
 TOOL = ToolSpec(
     name="add",
@@ -116,3 +117,63 @@ def test_disabled_registry_does_nothing():
     asyncio.run(registry(client, nacos_enabled=False).start())
     assert client.released == []
     assert client.endpoints == []
+
+
+def nested_enum_tool(levels):
+    return ToolSpec(
+        name="query_alerts",
+        description="query alerts by level",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "filter": {
+                    "type": "object",
+                    "properties": {"level": {"type": "string", "enum": list(levels)}},
+                    "required": ["level"],
+                }
+            },
+            "required": ["filter"],
+        },
+    )
+
+
+def test_same_version_nested_enum_conflict_names_the_field_path():
+    client = FakeClient(ServerDefinition("1.0.0", "streamable-http", (nested_enum_tool(["info", "warning"]),)))
+
+    async def changed_tools():
+        return (nested_enum_tool(["info", "warning", "debug"]),)
+
+    instance = NacosRegistry(
+        settings=settings(),
+        service_name="demo-tools",
+        service_version="1.0.0",
+        description="demo tools",
+        tool_provider=changed_tools,
+        client_factory=lambda _: client,
+    )
+    with pytest.raises(NacosConflictError) as error:
+        asyncio.run(instance.start())
+    assert "properties.filter.properties.level.enum" in str(error.value)
+    assert "APP_SERVICE_VERSION" in str(error.value)
+    assert client.endpoints == []
+    assert client.shutdowns == 1
+
+
+def test_same_nested_contract_with_reordered_lists_is_accepted():
+    existing = ServerDefinition("1.0.0", "streamable-http", (nested_enum_tool(["info", "warning"]),))
+    client = FakeClient(existing)
+
+    async def reordered_tools():
+        return (nested_enum_tool(["warning", "info"]),)
+
+    instance = NacosRegistry(
+        settings=settings(),
+        service_name="demo-tools",
+        service_version="1.0.0",
+        description="demo tools",
+        tool_provider=reordered_tools,
+        client_factory=lambda _: client,
+    )
+    asyncio.run(instance.start())
+    assert client.released == []
+    assert client.endpoints == [("demo-tools", "1.0.0", "10.0.0.20", 18082)]

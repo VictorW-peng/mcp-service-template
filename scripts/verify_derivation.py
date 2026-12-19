@@ -67,6 +67,8 @@ def replace_modules(root: Path, *, dual: bool):
     if dual:
         shutil.rmtree(modules / "demo")
         (root / "tests/test_demo.py").unlink()
+        (root / "tests/test_contract_snapshot.py").unlink()
+        (root / "tests/contracts/demo-tools.json").unlink()
         for filename in ("alpha.py", "beta.py", "warehouse.py"):
             shutil.copyfile(root / "tests/support" / filename, modules / filename)
     else:

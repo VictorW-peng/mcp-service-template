@@ -100,7 +100,7 @@ async def test_invalid_input_does_not_echo_request_arguments(mcp_client):
     [(True, "error", "failed to start"), (False, "disabled", "disabled")],
 )
 async def test_optional_failure_is_local_and_safe(enabled, state, message, mcp_client, caplog):
-    from app.extensions import ModuleDefinition
+    from app.extensions import ModuleDefinition, ToolMetadata
 
     events = []
 
@@ -114,12 +114,14 @@ async def test_optional_failure_is_local_and_safe(enabled, state, message, mcp_c
     def tools(registry, context):
         provider = context.resources.provider("parts.http")
 
-        @registry.tool()
+        @registry.tool(metadata=ToolMetadata(read_only=True))
         def dependent() -> str:
+            """Return the dependent capability description."""
             return provider().description
 
-        @registry.tool()
+        @registry.tool(metadata=ToolMetadata(read_only=True))
         def independent() -> str:
+            """Return the independent value."""
             return "ok"
 
     def build():

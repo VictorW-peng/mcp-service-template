@@ -1,4 +1,4 @@
-from app.extensions import ModuleDefinition, ModuleSettings
+from app.extensions import ModuleDefinition, ModuleSettings, ToolMetadata
 
 
 class StockSettings(ModuleSettings):
@@ -8,7 +8,7 @@ class StockSettings(ModuleSettings):
 def register_tools(tools, context):
     warehouse = context.resources.provider("shared.warehouse")
 
-    @tools.tool()
+    @tools.tool(metadata=ToolMetadata(read_only=True))
     def available(count: int) -> bool:
         """Check an item count."""
         return count <= context.settings.limit and warehouse().open

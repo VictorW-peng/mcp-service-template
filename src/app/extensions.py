@@ -11,7 +11,7 @@ from app.core.resources import (
     ResourceAccess,
     ResourceRegistry,
 )
-from app.core.tools import DuplicateToolError, PublicToolError, ToolRegistry
+from app.core.tools import DuplicateToolError, PublicToolError, ToolMetadata, ToolRegistry
 
 __all__ = [
     "CapabilityDisabledError",
@@ -28,5 +28,6 @@ __all__ = [
     "ModuleDefinition",
     "ModuleSettings",
     "PublicToolError",
+    "ToolMetadata",
     "ToolRegistry",
 ]

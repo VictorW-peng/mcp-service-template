@@ -9,18 +9,21 @@ from app.extensions import (
     DuplicateToolError,
     ModuleDefinition,
     ModuleSettings,
+    ToolMetadata,
 )
 
 
 def first(tools, context):
-    @tools.tool()
+    @tools.tool(metadata=ToolMetadata(read_only=True))
     def lookup() -> str:
+        """Return the first value."""
         return "first"
 
 
 def second(tools, context):
-    @tools.tool(name="lookup")
+    @tools.tool(name="lookup", metadata=ToolMetadata(read_only=True))
     def other_name() -> str:
+        """Return the second value."""
         return "second"
 
 

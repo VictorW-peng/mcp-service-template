@@ -68,7 +68,7 @@ python3.13 scripts/template.py check
 
 ```python
 from pydantic import Field
-from app.extensions import ModuleContext, ModuleSettings, ToolRegistry
+from app.extensions import ModuleContext, ModuleSettings, ToolMetadata, ToolRegistry
 
 
 class OrderSettings(ModuleSettings):
@@ -76,7 +76,7 @@ class OrderSettings(ModuleSettings):
 
 
 def register_tools(tools: ToolRegistry, context: ModuleContext[OrderSettings]):
-    @tools.tool()
+    @tools.tool(metadata=ToolMetadata(read_only=True))
     def order_limit() -> int:
         """查询单次订单处理上限。"""
         return context.settings.max_items
@@ -100,7 +100,7 @@ from .order.module import module as order
 application = BusinessApp(modules=(order,))
 ```
 
-删除副本内的 `src/app/modules/demo/`、`tests/test_demo.py` 和三份标准配置里的 demo 配置及注释。加入下一节的订单配置，三份 `APP_SERVICE_VERSION` 一并提升到 `1.1.0`。增加第二个模块时将其追加到元组，移除时同步删除清单项、导入、源码、专测和配置，提升定义版本。只有 local 允许零工具。
+删除副本内的 `src/app/modules/demo/`、`tests/test_demo.py`、`tests/test_contract_snapshot.py`、`tests/contracts/demo-tools.json` 和三份标准配置里的 demo 配置及注释。加入下一节的订单配置，三份 `APP_SERVICE_VERSION` 一并提升到 `1.1.0`。增加第二个模块时将其追加到元组，移除时同步删除清单项、导入、源码、专测和配置，提升定义版本。只有 local 允许零工具。
 
 业务逻辑放入 `service.py`，输入输出和错误分别在 `schemas.py`、`errors.py` 管理。工具适配层只返回稳定错误码和安全文案。
 
@@ -185,14 +185,16 @@ MCP_ALLOWED_HOSTS='["127.0.0.1:*","localhost:*","10.0.0.20:*"]'
 | 你改了什么 | 是否升版本 |
 | --- | --- |
 | 函数体、日志、性能 | 否 |
-| 工具描述文字 | 否（契约比较不看描述） |
-| 工具名 | 是 |
-| 参数名、类型、必填性 | 是 |
-| 增删工具 | 是 |
+| 工具级说明文字 | 否（契约比较不看工具 description） |
+| 工具名、增删工具 | 是 |
+| 参数名、类型、必填性、嵌套字段、枚举、约束、默认值、字段级说明 | 是 |
+| 输出结构、annotations、字段单位 | 是（用 `scripts/contract_snapshot.py` 审阅） |
 
 - 同版本 + 同契约：重启幂等，只重新注册端点。
 - 同版本 + 不同契约：启动被拒，日志与 readiness 给出 `nacos-conflict`，提示升版本。
 - 新版本：正常发布，旧版本保留，调用方可按版本回退。
+
+运行 `python scripts/contract_snapshot.py` 可把当前 `tools/list` 与 `tests/contracts/demo-tools.json` 比较，有差异时退出非零；审阅后用 `--write` 显式更新快照。
 
 本例替换工具后使用定义版本 `1.1.0`，软件版本仍为 `1.0.0`。
 

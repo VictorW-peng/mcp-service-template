@@ -6,7 +6,7 @@ import logging
 from typing import Any, Protocol, Sequence
 
 from app.core.config import Settings
-from app.core.nacos.contract import Endpoint, ServerDefinition, ToolSpec
+from app.core.nacos.contract import Endpoint, ServerDefinition
 from app.core.nacos.errors import (
     NacosAuthError,
     NacosConflictError,
@@ -14,6 +14,7 @@ from app.core.nacos.errors import (
     NacosRegistrationError,
     NacosUnavailableError,
 )
+from app.core.tool_contract import ToolSpec
 
 logger = logging.getLogger(__name__)
 
