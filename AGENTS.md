@@ -19,18 +19,18 @@ Windows 原生操作使用 [windows/](windows/README.md) 中的同名 PowerShell
 - 完成前运行 verify.sh；协议变化必须用官方客户端覆盖 initialize/list/call、鉴权与错误行为。真实 Nacos 联调需要明确运行环境，单元测试使用假客户端。
 - 打包白名单位于 scripts/build_artifact.py；.scratch/、.runtime/、.venv 和真实 dotenv 禁止入包。
 
-跨项目通用要求可查阅 [公共规范库](standards/README.md)（初始化时从维护仓库复制到项目根）；本项目自己的初始化、框架/业务规范和契约测试仍由本项目维护。
+跨项目通用要求见 `standards/README.md`（初始化时从维护仓库复制到项目根 `standards/`）；本项目自己的初始化、框架/业务规范和契约测试仍由本项目维护。
 
 ## Agent skills
 
 ### Issue tracker
 
-议题以 Markdown 文件保存在 `.scratch/<feature>/` 下。见 `docs/agents/issue-tracker.md`。
+议题以 Markdown 文件保存在 `.scratch/<feature>/` 下。见 [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)。
 
 ### Triage labels
 
-沿用五个默认 triage 标签（`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`）。见 `docs/agents/triage-labels.md`。
+沿用五个默认 triage 标签（`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`）。见 [docs/agents/triage-labels.md](docs/agents/triage-labels.md)。
 
 ### Domain docs
 
-单上下文（single-context）：根目录 `CONTEXT.md` + `docs/adr/`。见 `docs/agents/domain.md`。
+单上下文（single-context）：根目录 `CONTEXT.md` + `docs/adr/`。见 [docs/agents/domain.md](docs/agents/domain.md)。

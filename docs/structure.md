@@ -25,7 +25,7 @@
 
 ## 开发与验证
 
-正式功能先填写[服务功能设计](../standards/templates/service-feature-design.md)，再补充 Tool/Schema、幂等与限额、鉴权和客户端兼容验收。实现遵循 `mcp.py → service → 领域实现`，参数模型与外部 SDK 类型在边界转换；不增设第二个进程入口。
+正式功能先填写 `standards/templates/service-feature-design.md`（初始化时复制到项目根 `standards/`），再补充 Tool/Schema、幂等与限额、鉴权和客户端兼容验收。实现遵循 `mcp.py → service → 领域实现`，参数模型与外部 SDK 类型在边界转换；不增设第二个进程入口。
 
 新增功能先明确 Tool、Schema、业务服务、外部客户端、限额和错误语义，再接入领域注册清单。保留现有工具契约，破坏性变化须同时维护客户端兼容策略，并提升 APP_SERVICE_VERSION。
 
