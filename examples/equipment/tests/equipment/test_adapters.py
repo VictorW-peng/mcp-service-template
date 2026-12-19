@@ -22,7 +22,7 @@ from app.modules.equipment.mock.sdk import (
     SyncEquipmentSDK,
 )
 from app.modules.equipment.mock.transport import build_mock_transport
-from app.modules.equipment.schemas import AlarmRecord, DeviceStatus
+from app.modules.equipment.schemas import AlarmRecord, DeviceStatusRecord
 
 SOURCES = ("http", "async_sdk", "sync_sdk", "query")
 
@@ -58,21 +58,22 @@ async def test_all_sources_return_the_same_samples_and_limit_contract(source):
     gateway = make_gateway(source)
     await gateway.start()
     try:
-        assert await gateway.get_status("W01", "A08") == DeviceStatus(
+        assert await gateway.get_status("W01", "A08") == DeviceStatusRecord(
             workshop_id="W01", device_id="A08", status="主轴温度异常"
         )
-        assert await gateway.get_status("W01", "B09") == DeviceStatus(
+        assert await gateway.get_status("W01", "B09") == DeviceStatusRecord(
             workshop_id="W01", device_id="B09", status="正常运行"
         )
         page = await gateway.get_alarms("W01", "A08", 100)
-        assert page.items == records() and page.has_more is False
+        assert page.items == records() and page.has_more is False and page.total == 4
         bounded = await gateway.get_alarms("W01", "A08", 2)
         assert len(bounded.items) == 2 and bounded.has_more is True
+        assert bounded.total == 4
         assert [item.alarm_code for item in bounded.items] == ["TEMP_001", "TEMP_002"]
         empty = await gateway.get_alarms("W01", "B09", 100)
-        assert empty.items == () and empty.has_more is False
+        assert empty.items == () and empty.has_more is False and empty.total == 0
         exact = await gateway.get_alarms("W01", "A08", 4)
-        assert len(exact.items) == 4 and exact.has_more is False
+        assert len(exact.items) == 4 and exact.has_more is False and exact.total == 4
     finally:
         await gateway.close()
 

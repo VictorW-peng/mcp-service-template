@@ -2,7 +2,9 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.extensions import ListResult, ResultMeta
 
 
 class DeviceRef(BaseModel):
@@ -19,11 +21,37 @@ class DeviceRef(BaseModel):
         return stripped
 
 
-class DeviceStatus(BaseModel):
+class DeviceStatusRecord(BaseModel):
+    """Internal upstream status record; the public model requires result_meta."""
+
     model_config = ConfigDict(extra="ignore")
+    workshop_id: str = Field(min_length=1)
+    device_id: str = Field(min_length=1)
+    status: str = Field(min_length=1)
+    data_time: datetime | None = None
+
+    @field_validator("status")
+    @classmethod
+    def non_empty_status(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("status must not be blank")
+        return stripped
+
+    @field_validator("data_time")
+    @classmethod
+    def data_time_aware(cls, value: datetime | None) -> datetime | None:
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("data_time must include a timezone")
+        return value
+
+
+class DeviceStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     workshop_id: str = Field(description="设备所属车间编号。")
     device_id: str = Field(description="设备编号。")
     status: str = Field(description="设备当前状态的非空文本。")
+    result_meta: ResultMeta = Field(description="本次结果的来源、时间与公开调用标识。")
 
     @field_validator("status")
     @classmethod
@@ -49,18 +77,22 @@ class Alarm(BaseModel):
         return value
 
 
-class AlarmResult(BaseModel):
+class AlarmResult(ListResult[Alarm]):
+    """Named public list result for the equipment alarm query.
+
+    The descriptions of fields inherited from ListResult keep the original 1.2
+    wording because a definition-version upgrade must not rewrite existing field
+    documentation.
+    """
+
     items: list[Alarm] = Field(
         description="本次实际返回的告警，按发生时间倒序、唯一键升序排列。"
     )
-    count: int = Field(description="本次实际返回的告警数，单位条，等于 items 的长度。")
+    count: int = Field(
+        ge=0,
+        description="本次实际返回的告警数，单位条，等于 items 的长度。",
+    )
     truncated: bool = Field(description="是否还有未交付的告警；true 表示结果被截断。")
-
-    @model_validator(mode="after")
-    def count_matches_items(self) -> "AlarmResult":
-        if self.count != len(self.items):
-            raise ValueError("count must equal len(items)")
-        return self
 
 
 class AlarmRecord(BaseModel):
@@ -96,4 +128,13 @@ class AlarmPage(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     items: tuple[AlarmRecord, ...] = ()
-    has_more: bool = False
+    has_more: bool
+    total: int | None = Field(default=None, ge=0)
+    data_time: datetime | None = None
+
+    @field_validator("data_time")
+    @classmethod
+    def data_time_aware(cls, value: datetime | None) -> datetime | None:
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("data_time must include a timezone")
+        return value

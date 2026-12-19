@@ -8,13 +8,28 @@ from datetime import datetime
 
 from pydantic import ValidationError
 
-from app.extensions import CallRunner, QueryLimits
+from app.extensions import (
+    CallRunner,
+    QueryLimits,
+    ResultSource,
+    TruncationReason,
+    build_result_meta,
+)
 
 from .errors import invalid_response, scope_denied
 from .gateway import EquipmentGateway
-from .schemas import AlarmPage, AlarmRecord, AlarmResult, DeviceRef, DeviceStatus
+from .schemas import (
+    Alarm,
+    AlarmPage,
+    AlarmResult,
+    DeviceRef,
+    DeviceStatus,
+    DeviceStatusRecord,
+)
 
 ALLOWED_DEVICES = frozenset({("W01", "A08"), ("W01", "B09")})
+MOCK_RESULT_SOURCE = ResultSource(code="equipment_mock", name="设备监控模拟系统")
+HTTP_RESULT_SOURCE = ResultSource(code="equipment_http", name="设备监控系统")
 
 
 class EquipmentService:
@@ -26,10 +41,12 @@ class EquipmentService:
         limits: QueryLimits,
         *,
         budget_runner: CallRunner | None = None,
+        result_source: ResultSource = MOCK_RESULT_SOURCE,
     ) -> None:
         self._gateway_provider = gateway_provider
         self._limits = limits
         self._budget_runner = budget_runner
+        self._result_source = result_source
 
     def _reference(self, workshop_id: str, device_id: str) -> DeviceRef:
         try:
@@ -53,51 +70,95 @@ class EquipmentService:
         async with self._budget():
             gateway = self._gateway_provider()
             value = await gateway.get_status(reference.workshop_id, reference.device_id)
-        return self._checked_status(value, reference)
+        record = self._checked_status(value, reference)
+        meta = build_result_meta(
+            sources=[self._result_source], data_time=record.data_time
+        )
+        return DeviceStatus(
+            workshop_id=reference.workshop_id,
+            device_id=reference.device_id,
+            status=record.status,
+            result_meta=meta,
+        )
 
     @staticmethod
-    def _checked_status(value: object, reference: DeviceRef) -> DeviceStatus:
+    def _checked_status(value: object, reference: DeviceRef) -> DeviceStatusRecord:
         try:
-            status = DeviceStatus.model_validate(value)
+            record = DeviceStatusRecord.model_validate(value)
         except ValidationError:
             raise invalid_response("上游状态响应不符合设备接口约定。") from None
         if (
-            status.workshop_id != reference.workshop_id
-            or status.device_id != reference.device_id
+            record.workshop_id != reference.workshop_id
+            or record.device_id != reference.device_id
         ):
             raise invalid_response("上游状态记录不属于请求设备。")
-        text = status.status.strip()
+        text = record.status.strip()
         if not text:
             raise invalid_response("上游返回了空状态。")
-        return DeviceStatus(
-            workshop_id=reference.workshop_id, device_id=reference.device_id, status=text
+        return record.model_copy(
+            update={
+                "workshop_id": reference.workshop_id,
+                "device_id": reference.device_id,
+                "status": text,
+            }
         )
 
     async def get_alarms(self, workshop_id: str, device_id: str) -> AlarmResult:
         reference = self._reference(workshop_id, device_id)
         async with self._budget():
             gateway = self._gateway_provider()
-            page = await gateway.get_alarms(
+            raw_page = await gateway.get_alarms(
                 reference.workshop_id, reference.device_id, self._limits.max_rows
             )
-        records, has_more = self._checked_records(page, reference)
-        window = self._limits.select(
-            [record.public_alarm() for record in records], has_more=has_more
+        page = self._checked_page(raw_page, reference)
+        public_items: tuple[Alarm, ...] = tuple(
+            record.public_alarm() for record in page.items
+        )
+
+        if page.total is not None:
+            trusted_total: int | None = page.total
+        elif page.has_more:
+            trusted_total = None
+        else:
+            trusted_total = len(public_items)
+
+        window = self._limits.select(public_items, has_more=page.has_more)
+        if window.truncated:
+            total = trusted_total
+            if total is not None and total <= len(window.items):
+                raise invalid_response("上游总数与部分结果不一致。")
+        else:
+            total = len(window.items)
+
+        meta = build_result_meta(
+            sources=[self._result_source], data_time=page.data_time
         )
         return AlarmResult(
-            items=list(window.items), count=len(window.items), truncated=window.truncated
+            items=list(window.items),
+            count=len(window.items),
+            total=total,
+            truncated=window.truncated,
+            truncation_reason=(
+                TruncationReason.ROW_LIMIT if window.truncated else None
+            ),
+            result_meta=meta,
         )
 
     @staticmethod
-    def _checked_records(
-        page: object, reference: DeviceRef
-    ) -> tuple[list[AlarmRecord], bool]:
+    def _checked_page(page: object, reference: DeviceRef) -> AlarmPage:
         try:
             parsed = AlarmPage.model_validate(page)
         except ValidationError:
             raise invalid_response("上游告警分页不符合设备接口约定。") from None
         if parsed.has_more and not parsed.items:
             raise invalid_response("上游告警分页无法确认完整性。")
+        if parsed.total is not None:
+            if parsed.total < len(parsed.items):
+                raise invalid_response("上游告警总数与记录数不一致。")
+            if not parsed.has_more and parsed.total != len(parsed.items):
+                raise invalid_response("上游告警总数与完整列表不一致。")
+            if parsed.has_more and parsed.total <= len(parsed.items):
+                raise invalid_response("上游告警总数与分页证据不一致。")
         seen_ids: set[str] = set()
         for record in parsed.items:
             if (
@@ -112,7 +173,7 @@ class EquipmentService:
             parsed.items,
             key=lambda record: (-_timestamp(record.occurred_at), record.alarm_id),
         )
-        return ordered, parsed.has_more
+        return parsed.model_copy(update={"items": tuple(ordered)})
 
 
 def _timestamp(value: datetime) -> float:

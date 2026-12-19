@@ -18,7 +18,7 @@ class AsyncEquipmentSDK:
     ) -> dict[str, Any]:
         await asyncio.sleep(0)
         rows = data.alarm_rows(workshop_id, device_id)
-        return {"items": rows[:limit], "has_more": len(rows) > limit}
+        return {"items": rows[:limit], "has_more": len(rows) > limit, "total": len(rows)}
 
 
 class SyncEquipmentSDK:
@@ -27,7 +27,7 @@ class SyncEquipmentSDK:
 
     def get_alarms(self, workshop_id: str, device_id: str, limit: int) -> dict[str, Any]:
         rows = data.alarm_rows(workshop_id, device_id)
-        return {"items": rows[:limit], "has_more": len(rows) > limit}
+        return {"items": rows[:limit], "has_more": len(rows) > limit, "total": len(rows)}
 
 class QueryEquipmentSource:
     """Trusted query source with bound parameters and internal cursor paging."""

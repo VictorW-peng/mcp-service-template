@@ -6,7 +6,7 @@ from typing import Any
 
 from app.extensions import CallRunner, DependencyError
 
-from ..schemas import AlarmPage, DeviceStatus
+from ..schemas import AlarmPage, DeviceStatusRecord
 from .common import alarm_page_from_payload, classify_upstream_failure, parse_status
 
 
@@ -24,7 +24,7 @@ class SyncSdkEquipmentGateway:
     async def _close_now(self) -> None:
         await self._runner.aclose()
 
-    async def get_status(self, workshop_id: str, device_id: str) -> DeviceStatus:
+    async def get_status(self, workshop_id: str, device_id: str) -> DeviceStatusRecord:
         try:
             payload = await self._runner.run_blocking(
                 lambda: self._sdk.get_status(workshop_id, device_id)

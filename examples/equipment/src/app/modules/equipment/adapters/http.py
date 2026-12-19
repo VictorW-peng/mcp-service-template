@@ -7,7 +7,7 @@ import httpx
 from app.extensions import DependencyError, DependencyErrorCode, ExecutionState, HttpClient
 
 from ..errors import invalid_response
-from ..schemas import AlarmPage, DeviceStatus
+from ..schemas import AlarmPage, DeviceStatusRecord
 from .common import alarm_page_from_payload, parse_status
 
 STATUS_PATH = "/api/equipment/status"
@@ -63,7 +63,7 @@ class HttpEquipmentGateway:
     async def close(self) -> None:
         await self._client.close()
 
-    async def get_status(self, workshop_id: str, device_id: str) -> DeviceStatus:
+    async def get_status(self, workshop_id: str, device_id: str) -> DeviceStatusRecord:
         response = await self._client.get(
             STATUS_PATH,
             params={"workshop_id": workshop_id, "device_id": device_id},

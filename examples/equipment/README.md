@@ -1,4 +1,4 @@
-# 设备巡检业务示例（MCP-03）
+# 设备巡检业务示例（MCP-04）
 
 本目录是**可复制的独立示例**，默认模板不会注册 `status` / `alarms` 工具，也不要求安装任何真实业务依赖。示例演示 HTTP、异步 SDK、同步 SDK 和受控查询四种数据源如何共用同一套业务 Service 与工具契约。
 
@@ -15,7 +15,7 @@ cp path/to/mcp-service-template/examples/equipment/tests/contracts/equipment-too
 
 随后合并 `src/app/modules/application.py` 中的设备模块声明，删除 `src/app/modules/demo/`、`tests/test_demo.py`、`tests/test_contract_snapshot.py`、`tests/contracts/demo-tools.json`，并删除三份标准配置中的 `# demo 示例模块` 注释及 `DEMO_MAX_ITEMS`。不要复制整个模板配置覆盖已有工程配置。
 
-把三份 `.env.<env>` 中的 `APP_SERVICE_NAME` 设为 `equipment`、`APP_SERVICE_VERSION` 设为 `1.2`；`application.json` 的软件版本仍为 `1.0.0`，两者独立。定义版本不要用 `version` 字段进行静态直连绑定，静态直连只需登记端点 URL、`transport=streamable_http` 和 `tools=[status, alarms]`，Agent 模型仅获准 `modelTools=[alarms]`；按服务名和定义版本 `1.2` 发现时再使用精确版本。
+把三份 `.env.<env>` 中的 `APP_SERVICE_NAME` 设为 `equipment`、`APP_SERVICE_VERSION` 设为 `1.3`；`application.json` 的软件版本仍为 `1.0.0`，两者独立。定义版本不要用 `version` 字段进行静态直连绑定，静态直连只需登记端点 URL、`transport=streamable_http` 和 `tools=[status, alarms]`，Agent 模型仅获准 `modelTools=[alarms]`；按服务名和定义版本 `1.3` 发现时再使用精确版本。旧 1.2 定义留在 Nacos 历史中，不覆盖同版本契约。
 
 把下面的配置片段分别合并进三份环境配置（只改变 `EQUIPMENT_HTTP_MOCK_ENABLED`：local 为 `true`，test 和 production 必须为 `false`）：
 
@@ -41,14 +41,14 @@ EQUIPMENT_MAX_ROWS=
 
 | 工具 | 输入 | 输出 |
 | --- | --- | --- |
-| `status` | 顶层 `workshop_id`、`device_id` 两个非空字符串（去除首尾空白后） | `workshop_id`、`device_id`、非空 `status` |
-| `alarms` | 同上，不接受分页、地址、SQL 或限额参数 | `items`、`count`、`truncated` |
+| `status` | 顶层 `workshop_id`、`device_id` 两个非空字符串（去除首尾空白后） | `workshop_id`、`device_id`、非空 `status`、`result_meta` |
+| `alarms` | 同上，不接受分页、地址、SQL 或限额参数 | `items`、`count`、`total`、`truncated`、`truncation_reason`、`result_meta` |
 
-两个工具显式声明 `readOnlyHint=true`、`destructiveHint=false`、`idempotentHint=true`、`openWorldHint=true`，输入 Schema 的 `additionalProperties=false`，并由 `strict_input=True` 在 SDK 参数预处理前拒绝多余字段及非字符串字段。`count == len(items)`，`occurred_at` 为带时区的 ISO 8601 时间。`alarms` 输出只含公开字段 `alarm_code`、`level`、`message`、`occurred_at`，内部归属和排序键不会出现在文本或结构化通道。
+两个工具显式声明 `readOnlyHint=true`、`destructiveHint=false`、`idempotentHint=true`、`openWorldHint=true`，输入 Schema 的 `additionalProperties=false`，并由 `strict_input=True` 在 SDK 参数预处理前拒绝多余字段及非字符串字段。成功 `isError=false`、`content=[]`，业务正文只在 `structuredContent`；`result_meta` 带公开来源（四种模拟模式统一为 `equipment_mock` / `设备监控模拟系统`）、`data_time=null`、UTC `generated_at` 与每次调用新生成的 `request_id`。`count == len(items)`，完整列表 `total == count`；已知总数的部分列表保留 `total`，未知时 null。`occurred_at` 为带时区的 ISO 8601 时间；`alarms` 输出只含公开字段 `alarm_code`、`level`、`message`、`occurred_at`，内部归属和排序键不会出现在任何公开通道。
 
-范围固定为 `W01/A08`（主轴温度异常，多条告警）和 `W01/B09`（正常运行，无告警）；越界返回 `QUERY_SCOPE_DENIED` 且执行状态为 `not_sent`。上游返回错误归属、空状态、畸形 JSON 或缺字段时返回 `DEPENDENCY_INVALID_RESPONSE`，不会伪装为空集合。
+范围固定为 `W01/A08`（主轴温度异常，四条告警）和 `W01/B09`（正常运行，无告警）；越界在取数前返回 `ACCESS_DENIED`、`execution_state=not_sent`（老版本文本中的 `QUERY_SCOPE_DENIED` 已映射到公共码）。错误统一为 `isError=true`、单安全文本块与 `_meta["app/tool_error"]`（`code`、`execution_state`、`request_id`、`business_code`）；不再有成功正文或拼接文本错误码。上游返回错误归属、空状态、畸形 JSON、缺 `has_more`、重复游标或互相矛盾的总数时返回 `DEPENDENCY_INVALID_RESPONSE`，不会伪装为空集合。
 
-HTTP 4xx/5xx 不凭状态码单独推断上游拒绝：只有业务协议响应 `{"outcome":"rejected"}` 才返回 `DEPENDENCY_REJECTED / rejected`，其余按 `DEPENDENCY_UNAVAILABLE / unknown` 处理。
+HTTP 4xx/5xx 不凭状态码单独推断上游拒绝：只有业务协议响应 `{"outcome":"rejected"}` 才返回 `DEPENDENCY_REJECTED / rejected`，其余按 `DEPENDENCY_UNAVAILABLE / unknown` 处理。`unknown` 文案明确提示结果未知与不要自动重试；`BusinessError` 可用于业务规则拒绝。完整公共码、输出策略与字节计量见 [结果契约](../../docs/results.md)。
 
 完整公开快照见 `tests/contracts/equipment-tools.json`。运行 `scripts/contract_snapshot.py --snapshot tests/contracts/equipment-tools.json` 进行只读比较，审阅差异后才用 `--write` 更新。
 
@@ -63,7 +63,7 @@ HTTP 4xx/5xx 不凭状态码单独推断上游拒绝：只有业务协议响应 
 
 四种适配器实现同一个 `EquipmentGateway` 协议并共用 `mock/data.py` 的固定数据；服务端切换只需改 `EQUIPMENT_SOURCE` 并重启。业务代码不根据数据源分支，工具 Schema 与元数据在四种模式下完全一致。默认配置不构造未选中的适配器。
 
-`EQUIPMENT_TIMEOUT_SECONDS` 可在 60 秒硬上限内覆盖公共调用预算；`EQUIPMENT_MAX_ROWS` 可在 1000 条硬上限内覆盖 `QueryLimits.max_rows`。`alarms` 使用截断策略，`count` 是实际返回条数，`truncated=true` 表示还有未交付记录；刚好达到上限且已到末尾时不标记截断。
+`EQUIPMENT_TIMEOUT_SECONDS` 可在 60 秒硬上限内覆盖公共调用预算；`EQUIPMENT_MAX_ROWS` 可在 1000 条硬上限内覆盖 `QueryLimits.max_rows`。`alarms` 使用同一份 `QueryLimits` 作为 Service 限制与 `ToolResultPolicy(query_limits=limits)`，`count` 是实际返回条数，`truncated=true` 时 `truncation_reason=row_limit`（若随后按字节继续裁剪则为 `size_limit`，不清除截断事实）；刚好达到上限且已到末尾时不标记截断。`MCP_MAX_OUTPUT_BYTES` 默认 65536，设备继承其配置，不再新增设备字节配置键。
 
 ## 验证
 
@@ -72,6 +72,15 @@ HTTP 4xx/5xx 不凭状态码单独推断上游拒绝：只有业务协议响应 
 ```bash
 .venv/bin/python examples/equipment/verify.py
 ```
+
+跨版本专项要显式传入另一个已锁定的客户端解释器；未指定时不会查找兄弟仓库，也不会假装验证过：
+
+```bash
+.venv/bin/python examples/equipment/verify.py \
+  --external-client-python ../agent-service-template/backend/.venv/bin/python
+```
+
+该路径使用指定的 MCP 2.3.0 客户端按 `Client(mode="auto")`、`list_tools` 和 `client.session.call_tool` 直连真实 Streamable HTTP 端点，完成 T51–T53 的协商、空文本、status/列表读取、错误 `_meta`、未知码/非法状态安全降级、凭据正反例、实际调用次数和两种超时证据。证据记录在 `.scratch/mcp-04-tool-results/evidence-external-client.md` / `.json`。
 
 脚本会创建临时派生副本、`template.py init equipment 1.0.0` / `check`、合并示例、跑四种 local 模式的完整测试与快照检查、构建 `local` 运行包、校验 SHA-256 与 `MANIFEST.sha256`，再解包并从解包目录用官方 MCP 客户端直连调用两个工具。它不会修改当前工程，也不依赖真实 Nacos、模型或企业系统。
 

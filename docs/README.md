@@ -8,8 +8,9 @@
 2. [派生与注册指南](onboarding.md)：复制模板、替换 `demo` 模块、接入 Nacos、跨机验收的完整步骤。
 3. [模块结构与开发边界](structure.md)：模块职责、共享资源生命周期、配置和验证边界。
 4. [使用与配置指南](guide.md)：目录、示例工具、环境、鉴权、安装运行、验证和产物。
-5. [Windows 原生脚本](../windows/README.md)：Windows 下的安装、验证、构建、启停与清理入口。
-6. [设备巡检示例](../examples/equipment/README.md)：四种数据源的完整业务示例、契约与独立验收。
+5. [工具结果、错误与数据量控制](results.md)：结果元数据、列表完整性、公共错误、输出限制与设备 1.3 迁移。
+6. [Windows 原生脚本](../windows/README.md)：Windows 下的安装、验证、构建、启停与清理入口。
+7. [设备巡检示例](../examples/equipment/README.md)：四种数据源的完整业务示例、契约与独立验收。
 
 ## 当前模板基线能力（As-Built）
 
@@ -25,6 +26,7 @@
 | 业务执行控制 | `app.extensions` 提供 `ExecutionPolicy`、`CallRunner`、`BlockingExecutor`、`HttpClient`、`QueryLimits`、`DependencyError` 等公开能力；默认工具仍只有 echo、sum_numbers。 |
 | 可选设备示例 | `examples/equipment/` 用 HTTP、异步 SDK、同步 SDK 和受控查询演示同一 `status` / `alarms` 契约；默认不注册、不进入发布包，独立验收入口为 `examples/equipment/verify.py`。 |
 | 共享配置与严格输入 | `BusinessApp.shared_settings_type` 用 `SHARED_` 前缀加载共享配置；`ToolRegistry.tool(strict_input=True)` 在 SDK 预处理前拒绝额外字段，并公开 `additionalProperties=false`。 |
+| 结果与错误契约（MCP-04） | 工具用 `ToolResultPolicy` 显式启用：`result_meta` 来源/时间/公开 ID、`ListResult` 完整性、`MCP_MAX_OUTPUT_BYTES` 字节裁剪、`BusinessError` 与 `_meta["app/tool_error"]` 稳定公共码。默认 Demo 0.2.0 不变，设备示例定义版本 1.3。 |
 
 ## 领域词表、架构决策与协作
 
