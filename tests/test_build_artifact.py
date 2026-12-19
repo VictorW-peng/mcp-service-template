@@ -13,24 +13,28 @@ spec.loader.exec_module(builder)
 
 def test_real_source_artifact_is_complete_and_has_no_independent_services():
     files = builder.release_files(ROOT)
-    assert "src/app/modules/demo/mcp.py" in files
+    business = ROOT / "src/app/modules"
+    expected = {
+        path.relative_to(ROOT).as_posix() for path in business.rglob("*.py")
+        if "tests" not in path.relative_to(business).parts
+    }
+    assert "src/app/modules/registry.py" in expected
+    assert expected <= files.keys()
     assert "src/app/core/nacos/registry.py" in files
     assert "windows/start.ps1" in files
     assert "windows/process-job.cs" in files
     assert all(f".env.{environment}" in files for environment in ("local", "test", "production"))
     assert not any(name.endswith('.local.local') for name in files)
-    assert not any(name.startswith("src/app/modules/excel") or name.startswith("src/app/modules/pdf") for name in files)
     assert not any("tests" in Path(name).parts for name in files)
     assert not any("mcp-services" in name or ".runtime" in name or ".venv" in name for name in files)
     assert not (ROOT / "src/mcp-services").exists()
-    assert not (ROOT / "src/app/modules/mcp").exists()
     assert not (ROOT / "build").exists()
 
 
 def test_deterministic_artifact_and_checksum(tmp_path):
     for name in builder.ROOT_FILES:
         (tmp_path / name).write_text("placeholder\n", encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text('[project]\nname="mcp-service-template"\nversion="0.1.0"\n')
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="warehouse-mcp"\nversion="0.1.0"\n')
     for name in builder.SOURCE_DIRECTORIES:
         (tmp_path / name).mkdir()
     (tmp_path / "src/app.py").write_text("pass\n")
@@ -45,6 +49,7 @@ def test_deterministic_artifact_and_checksum(tmp_path):
     (tmp_path / "windows/tests/control.tests.ps1").write_text("throw 'do-not-package'\n")
     first = builder.build_artifact(tmp_path, "production").read_bytes()
     archive = builder.build_artifact(tmp_path, "production")
+    assert archive.name == "warehouse-mcp-0.1.0-production.tar.gz"
     assert first == archive.read_bytes()
     with tarfile.open(archive) as bundle:
         files = {item.name.split("/", 1)[1]: bundle.extractfile(item).read() for item in bundle}

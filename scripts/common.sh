@@ -2,8 +2,6 @@
 # Shared paths and fail-closed process identity checks; source from root entrypoints.
 SERVICE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 RUNTIME_DIR="${SERVICE_ROOT}/.runtime"
-PID_FILE="${RUNTIME_DIR}/mcp-service-template.pid"
-PROCESS_LOG_FILE="${RUNTIME_DIR}/mcp-service-template.log"
 UV_CONFIG="${SERVICE_ROOT}/uv.toml"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) VENV_PYTHON="${SERVICE_ROOT}/.venv/Scripts/python.exe" ;;
@@ -12,6 +10,24 @@ esac
 
 require_python() {
   test -x "${VENV_PYTHON}" || { echo "Run bash ./install.sh first." >&2; return 1; }
+}
+
+# Use the build identity even when a deployment overrides the Nacos service name.
+set_process_paths() {
+  require_python || return 1
+  local project_name record
+  project_name="$("${VENV_PYTHON}" -I -c \
+    'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["name"])' \
+    "${SERVICE_ROOT}/pyproject.toml")" || return 1
+  [[ "${project_name}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || { echo "Invalid project name." >&2; return 1; }
+  PID_FILE="${RUNTIME_DIR}/${project_name}.pid"
+  PROCESS_LOG_FILE="${RUNTIME_DIR}/${project_name}.log"
+  for record in "${RUNTIME_DIR}"/*.pid; do
+    if [ -e "${record}" ] && [ "${record}" != "${PID_FILE}" ]; then
+      echo "Conflicting process record: ${record}. Stop the original service before renaming." >&2
+      return 1
+    fi
+  done
 }
 
 lock_runtime() {
@@ -35,8 +51,11 @@ managed_process() {
 }
 
 require_stopped() {
-  if [ -f "${PID_FILE}" ] && process_alive "$(<"${PID_FILE}")"; then
-    echo "PID file points to a live process; use stop.sh before changing runtime files." >&2
-    return 1
-  fi
+  local record
+  for record in "${RUNTIME_DIR}"/*.pid; do
+    if [ -f "${record}" ] && process_alive "$(<"${record}")"; then
+      echo "PID file points to a live process; use stop.sh before changing runtime files." >&2
+      return 1
+    fi
+  done
 }

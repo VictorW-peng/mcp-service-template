@@ -9,19 +9,39 @@
 | core/ | 配置、入口鉴权、应用装配、启动与关闭 |
 | core/resources.py | 共享资源的注册、启动、关闭与就绪状态 |
 | core/nacos/ | Nacos 注册编排、SDK 适配、工具契约比较与失败分类 |
+| core/modules.py | 模块配置注入、模块名和工具名冲突校验 |
+| modules/registry.py | 业务模块的显式装配清单 |
 | modules/demo/mcp.py | 显式注册示例工具 |
 | modules/demo/schemas.py、service.py、errors.py | 输入输出、业务逻辑和错误码 |
 | observability/ | 日志与 Prometheus 指标 |
 
 工具名称与参数契约见 [使用指南](guide.md)。mcp.py 是各领域的显式注册清单，复杂实现可拆辅助文件；模块共用进程、端口、依赖和根级启停脚本。
 
-新增模块：复制 modules/demo/，在 create_app() 里构造服务并调用 register_tools，需要配置就在 Settings 增加字段。模块不自行管理应用入口、连接池或生命周期。
+模块通过 `modules/registry.py` 的 `MODULES` 显式注册。每个 `Module` 指定模块名、同步的 `register_tools(mcp, config, resources)` 和可选配置类型。模块名以小写英文字母开头，仅含小写字母、数字和下划线。去掉某个模块的清单项和导入即可停止装配。工具名来自实际注册，Nacos 读取同一实例的工具清单。详见[派生示例](onboarding.md)。
 
 ## 配置与资源生命周期
 
-根 .env.local / .env.test / .env.production 按环境提供配置，环境变量优先；真实凭据只由运行环境注入。变量名与 Settings 字段一一对应，分组靠前缀（APP_、SERVER_、MCP_、SECURITY_、DEMO_、OBSERVABILITY_、NACOS_）。
+核心 `Settings` 与模块自己的 `ModuleSettings` 子类使用同一套环境覆盖规则。示例的 `demo_max_items` 已移到 `modules/demo/config.py`，部署仍使用 `DEMO_MAX_ITEMS`。自定义装配代码需改为接收对应模块的配置对象。
 
-共享资源（包括 Nacos 注册）由应用创建一次并统一关闭。需要外部客户端时，在 core/resources.py 注册 start/close 回调，状态自动进入 /health/readiness；模块只调用已装配的服务。
+共享客户端由业务装配代码创建一次，连接工作放在启动回调里，避免构造时访问外部系统。例如在统一的业务装配入口登记客户端，再在工具调用时取用。
+
+```python
+resources.register("orders", enabled=config.orders_enabled,
+                   start=client.start, close=client.close, value=client)
+
+# 工具执行阶段
+orders = resources.get("orders")
+```
+
+| 状态 | 取用结果 |
+| --- | --- |
+| 未登记 | `KeyError`，检查装配清单 |
+| 未启用 | `CapabilityDisabledError`，跳过启停，不阻塞就绪 |
+| 已启用但启动失败 | `CapabilityStartupError`，清理失败的客户端，整体就绪返回 503 |
+| 尚未启动、已关闭或未提供客户端 | `CapabilityNotReadyError` |
+| 已就绪 | 返回同一客户端实例 |
+
+工具在业务边界将异常转成公开错误，调用方不应看到上游错误详情。不同模块可共享一个资源名，不能重复登记。应用按登记顺序启动，逆序关闭，失败不阻止其他独立资源启动。保留 `nacos` 名称用于核心注册服务。
 
 ## 开发与验证
 

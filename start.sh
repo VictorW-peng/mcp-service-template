@@ -9,11 +9,11 @@ for command_name in uv setsid ps tr grep; do
   command -v "${command_name}" >/dev/null || { echo "${command_name} is required." >&2; exit 1; }
 done
 lock_runtime
+set_process_paths
 if [ -f "${PID_FILE}" ] && process_alive "$(<"${PID_FILE}")"; then
   managed_process "$(<"${PID_FILE}")" || { echo "PID identity mismatch; refusing to start." >&2; exit 1; }
   echo "MCP service is already running with PID $(<"${PID_FILE}")."; exit 0
 fi
-require_python
 ENV_FILE="${SERVICE_ROOT}/.env.${1:-local}"
 test -f "${ENV_FILE}" || { echo "Required environment file is missing; restore the tracked template and inject credentials." >&2; exit 1; }
 # Pydantic loads dotenv without executing it as shell code. Process env has higher priority.

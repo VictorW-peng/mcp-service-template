@@ -10,12 +10,14 @@ mcp-service-template/
     main.py                 唯一 ASGI 入口
     core/
       application.py        应用装配与 lifespan
-      config.py             全部配置字段，字段名即环境变量名
+      config.py             核心配置与模块配置基类
       resources.py          共享资源生命周期与就绪状态
       security.py           入口鉴权与请求 ID
       nacos/                注册编排、SDK 适配、契约比较、失败分类
     modules/
+      registry.py           显式业务模块清单
       demo/
+        config.py           示例模块独立配置
         mcp.py              工具注册
         schemas.py          输入输出模型
         service.py          业务逻辑
@@ -27,7 +29,7 @@ mcp-service-template/
   docs/                     结构、迁移与开发约定
 ```
 
-新增模块时复制 `modules/demo/`，在 `core/application.py` 的 `create_app()` 里接线；需要开关或限额时在 `core/config.py` 增加字段（字段名小写即环境变量名），并同步三份环境配置与中文注释。模块没有独立的 main.py、端口、虚拟环境或启动脚本。
+新增模块时在 `modules/registry.py` 中登记模块、注册函数和配置类型，保留单应用与单入口。业务配置随模块维护，三份环境配置同步更新。详见[派生与注册指南](onboarding.md)。
 
 ## 服务与工具
 
@@ -57,15 +59,15 @@ bash ./build.sh production
 bash ./clean.sh
 ```
 
-start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产进程仍由外部交付流程管理。PID 和进程日志位于 `.runtime/mcp-service-template.pid`、`.runtime/mcp-service-template.log`。
+start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产进程仍由外部交付流程管理。PID 和进程日志位于 `.runtime/<项目名>.pid`、`.runtime/<项目名>.log`。
 
 依赖版本由 uv.lock 锁定，MCP SDK 使用官方 v1 FastMCP。只有依赖变化才执行 `bash ./install.sh --refresh-lock`。更换内网源只修改 uv.toml，安装离线导出锁定版本和哈希，再按指定源执行 `uv pip sync --require-hashes`。
 
 ## 配置与安全
 
-按 APP_ENV 读取 `.env.local`、`.env.test` 或 `.env.production`，进程环境变量优先。变量名就是 `Settings` 字段名的大写形式，没有嵌套分隔符：改一个字段就对应改一个变量。
+按 APP_ENV 读取 `.env.local`、`.env.test` 或 `.env.production`，进程环境变量优先。变量名就是核心与模块配置字段名的大写形式，没有嵌套分隔符：改一个字段就对应改一个变量。
 
-- APP_ENV、APP_SERVICE_NAME、APP_SERVICE_VERSION：运行环境、服务名和定义版本。
+- APP_ENV、APP_SERVICE_NAME、APP_SERVICE_VERSION：运行环境、服务名和定义版本。服务名和版本留空时读取 `pyproject.toml`。
 - SERVER_HOST、SERVER_PORT：HTTP 监听地址与统一端口，默认 `127.0.0.1:18082`。
 - SECURITY_BEARER_TOKEN：统一 MCP Token，客户端使用 `Authorization: Bearer <token>`；test/production 或非回环监听必须配置。
 - MCP_ALLOWED_HOSTS、MCP_ALLOWED_ORIGINS：JSON 数组，保留 SDK 的 DNS rebinding 防护；登记给 Nacos 的地址必须被 MCP_ALLOWED_HOSTS 覆盖，否则启动即报配置错误。
@@ -95,6 +97,6 @@ test/production 默认启用，local 默认关闭。启动时按 APP_SERVICE_NAM
 
 verify.sh 在同一个环境执行 Ruff 和全部 pytest。单元测试覆盖配置校验、工具限额、契约比较和失败分类；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，并验证鉴权、未知工具和限额错误。
 
-build.sh 默认 production，只检查解释器与锁文件后生成 `dist/mcp-service-template-0.2.0-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本、文档和 Windows 入口，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
+build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项目名>-<版本>-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本、文档和 Windows 入口，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
 
 本工程在自己的目录独立构建和交付，没有仓库根统一发布层。迁移差异和客户端切换方式见 docs/structure.md。

@@ -2,6 +2,8 @@
 
 import fnmatch
 import os
+import re
+import tomllib
 from pathlib import Path
 from typing import Literal
 
@@ -9,6 +11,9 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SERVICE_ROOT = Path(__file__).resolve().parents[3]
+
+with (SERVICE_ROOT / "pyproject.toml").open("rb") as project_file:
+    PROJECT = tomllib.load(project_file)["project"]
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -35,7 +40,7 @@ def nacos_problems(settings: "Settings") -> list[str]:
     return problems
 
 
-class Settings(BaseSettings):
+class ModuleSettings(BaseSettings):
     """Every setting is one environment variable with the same name in upper case."""
 
     model_config = SettingsConfigDict(
@@ -46,9 +51,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+
+class Settings(ModuleSettings):
+    """Service configuration. Module-specific fields live with the business code."""
+
     app_env: Literal["local", "test", "production"] = "local"
-    app_service_name: str = "mcp-service-template"
-    app_service_version: str = "0.2.0"
+    app_service_name: str = Field(default=PROJECT["name"], pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
+    app_service_version: str = Field(default=PROJECT["version"], min_length=1, pattern=r"^\S+$")
 
     server_host: str = "127.0.0.1"
     server_port: int = Field(default=18082, ge=1, le=65535)
@@ -58,11 +67,10 @@ class Settings(BaseSettings):
 
     security_bearer_token: SecretStr | None = None
 
-    demo_max_items: int = Field(default=50, ge=1, le=1000)
-
     observability_log_level: str = "INFO"
     observability_metrics_namespace: str = Field(
-        default="mcp_service_template", pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$"
+        default_factory=lambda data: re.sub(r"^(?=\d)|[.-]", "_", data["app_service_name"]),
+        pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$"
     )
 
     nacos_enabled: bool = False
@@ -114,17 +122,16 @@ class Settings(BaseSettings):
         return self
 
 
+def environment_files(environment: str) -> tuple[Path, Path]:
+    return SERVICE_ROOT / f".env.{environment}", SERVICE_ROOT / f".env.{environment}.local"
+
+
 def load_settings() -> Settings:
     environment = os.environ.get("APP_ENV", "local")
     if environment not in {"local", "test", "production"}:
         raise ValueError("APP_ENV must be local, test or production")
     # ".env.<env>.local" is gitignored and holds real addresses or credentials for one host.
-    settings = Settings(
-        _env_file=(
-            SERVICE_ROOT / f".env.{environment}",
-            SERVICE_ROOT / f".env.{environment}.local",
-        )
-    )
+    settings = Settings(_env_file=environment_files(environment))
     if settings.app_env != environment:
         raise ValueError("APP_ENV does not match the selected environment file")
     return settings

@@ -3,18 +3,17 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
 from app.core.config import Settings, load_settings
+from app.core.modules import Module, ServiceMCP, assemble
 from app.core.nacos.client import build_nacos_client
 from app.core.nacos.contract import ToolSpec
 from app.core.nacos.registry import NacosRegistry
 from app.core.resources import AppResources
 from app.core.security import RequestSecurityMiddleware
-from app.modules.demo.mcp import register_tools as register_demo_tools
-from app.modules.demo.service import DemoService
+from app.modules.registry import MODULES
 from app.observability.http import install_metrics_endpoint
 from app.observability.logging import configure_logging
 from app.observability.metrics import AppMetrics
@@ -36,14 +35,15 @@ def create_app(
     settings: Settings | None = None,
     *,
     resources: AppResources | None = None,
+    modules: tuple[Module, ...] = MODULES,
     nacos_client_factory=None,
 ) -> FastAPI:
     resolved = settings or load_settings()
     configure_logging(resolved.observability_log_level)
     shared = resources or AppResources()
-    mcp = FastMCP(
+    mcp = ServiceMCP(
         name=resolved.app_service_name,
-        instructions="Example MCP service; replace app/modules/demo with your own tools.",
+        instructions=f"{resolved.app_service_name} MCP tools",
         streamable_http_path="/mcp", json_response=True, stateless_http=True,
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
@@ -51,8 +51,7 @@ def create_app(
             allowed_origins=resolved.mcp_allowed_origins,
         ),
     )
-    register_demo_tools(mcp, DemoService(resolved.demo_max_items))
-    modules = ["demo"]
+    module_names = assemble(mcp, modules, resolved.app_env, shared)
     registry = NacosRegistry(
         settings=resolved,
         service_name=resolved.app_service_name,
@@ -94,7 +93,7 @@ def create_app(
     app.state.ready = False
     app.state.mcp = mcp
     app.state.resources = shared
-    app.state.modules = tuple(modules)
+    app.state.modules = module_names
     app.state.registry = registry
 
     @app.get("/health")
@@ -107,7 +106,7 @@ def create_app(
         statuses = shared.statuses()
         ready = app.state.ready and all(value in {"ready", "disabled"} for value in statuses.values())
         return JSONResponse(
-            {"status": "ready" if ready else "not-ready", "modules": modules, "capabilities": statuses},
+            {"status": "ready" if ready else "not-ready", "modules": module_names, "capabilities": statuses},
             status_code=200 if ready else 503,
         )
 

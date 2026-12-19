@@ -23,6 +23,13 @@ class CapabilityNotReadyError(RuntimeError):
         super().__init__(f"capability is not ready: {name}")
 
 
+class CapabilityStartupError(RuntimeError):
+    """An enabled client failed to initialize. Never expose the underlying exception."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"capability failed to start: {name}")
+
+
 class CapabilityStatus(str, Enum):
     """Stable health states exposed for registered capabilities."""
 
@@ -40,6 +47,7 @@ class _ResourceEntry:
     value: Any = None
     status: CapabilityStatus = CapabilityStatus.CONFIGURED
     started: bool = False
+    startup_failed: bool = False
     error: str | None = None
 
 
@@ -81,8 +89,10 @@ class AppResources:
                 except Exception:
                     pass  # Preserve the sanitized startup failure and close other clients later.
                 entry.status = CapabilityStatus.ERROR
+                entry.startup_failed = True
                 entry.error = f"{type(exc).__name__}: capability failed to start"
                 continue
+            entry.startup_failed = False
             entry.started = True
             entry.status = CapabilityStatus.READY
             entry.error = None
@@ -94,6 +104,7 @@ class AppResources:
                 continue
             try:
                 await self._invoke(entry.close)
+                entry.status = CapabilityStatus.CONFIGURED
             except Exception as exc:  # noqa: BLE001 - continue closing unrelated clients
                 entry.status = CapabilityStatus.ERROR
                 entry.error = f"{type(exc).__name__}: capability failed to close"
@@ -108,7 +119,14 @@ class AppResources:
 
     def get(self, name: str) -> Any:
         """Return a registered client for injection into a business service."""
-        return self._entries[name].value
+        entry = self._entries[name]
+        if not entry.enabled:
+            raise CapabilityDisabledError(name)
+        if entry.startup_failed:
+            raise CapabilityStartupError(name)
+        if not entry.started or entry.status != CapabilityStatus.READY or entry.value is None:
+            raise CapabilityNotReadyError(name)
+        return entry.value
 
     @staticmethod
     async def _invoke(callback: LifecycleCallback) -> None:

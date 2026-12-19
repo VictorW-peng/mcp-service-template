@@ -26,13 +26,13 @@
 ## 1. 复制工程
 
 ```bash
+git -C /path/to/mcp-service-template rev-parse HEAD    # 记录来源提交，写入新项目 README
 rsync -a \
   --exclude .git --exclude .venv --exclude .venv-windows \
   --exclude .runtime --exclude dist --exclude .scratch \
-  --exclude '*.local' \
+  --exclude .env --exclude .env.private --exclude '.env.*.local' --exclude .pytest_cache --exclude .ruff_cache --exclude __pycache__ --exclude wheels \
   /path/to/mcp-service-template/ /path/to/my-service/
 cd /path/to/my-service
-git rev-parse HEAD    # 记下来源提交，写进 README
 ```
 
 不复制的原因：`.venv` 跨机器不可复用；`.runtime` 是进程状态；`.scratch` 是本地笔记；`.env.<env>.local` 是别人的真实凭据。
@@ -41,87 +41,69 @@ git rev-parse HEAD    # 记下来源提交，写进 README
 
 ---
 
-## 2. 改身份（5 处）
+## 2. 从项目元数据派生服务身份
 
-| # | 位置 | 改什么 |
+先停止原工程，在新工程的 `pyproject.toml` 中修改 `[project]` 的 `name`、`version` 和 `description`。选用独立项目名，确认 Nacos 命名空间内没有同名的其他服务，核对监听端口。示例项目名为 `order-mcp`，版本为 `1.0.0`。
+
+| 标识 | 默认来源 | 覆盖与作用范围 |
 | --- | --- | --- |
-| 1 | `pyproject.toml` | `name`、`version`、`description`；决定构建产物名 |
-| 2 | `.env.local` / `.env.test` / `.env.production` | `APP_SERVICE_NAME`、`APP_SERVICE_VERSION`、`OBSERVABILITY_METRICS_NAMESPACE` |
-| 3 | `src/app/core/config.py` | 同名字段的默认值，保持与 env 一致 |
-| 4 | `scripts/common.sh` | `PID_FILE`、`PROCESS_LOG_FILE` 里的 `mcp-service-template` |
-| 5 | `windows/common.ps1` | `Assert-Stopped` 里同一份 PID 记录名 |
+| 工程名与发行版本 | `pyproject.toml` | 确定 `dist/order-mcp-1.0.0-local.tar.gz` 等产物名称 |
+| 服务名 | 项目名 | `APP_SERVICE_NAME`，用于 FastMCP、健康检查与 Nacos |
+| 工具契约版本 | 发行版本 | `APP_SERVICE_VERSION`，工具增删或参数契约变化时提升，见第 7 节 |
+| 指标前缀 | 有效服务名 | 点和连字符转换为下划线，数字开头补下划线，也可设置 `OBSERVABILITY_METRICS_NAMESPACE` |
+| 进程记录 | 工程根与项目名 | Linux 使用 `.runtime/order-mcp.pid` 和同名日志，Windows 使用各自工程根下的 `.runtime/windows/service.json` |
 
-`APP_SERVICE_NAME` 就是 Nacos 中的服务名；改名等于一条新服务，旧名不会自动下线。
-
-**验收点**：
-
-```bash
-grep -rn "mcp-service-template" . --exclude-dir=.git --exclude-dir=.venv --exclude-dir=.runtime
-```
-
-只应剩 README / docs 里的历史引用。
+三份标准配置中上述三个覆盖项留空即可。改服务名不会自动下线旧注册。改项目前须通过原脚本停止进程，防止遗留 PID 记录导致冲突。项目改名或变更发行版本后，执行 `uv lock --config-file uv.toml --no-python-downloads` 同步工程元数据，核对锁文件差异，保留第三方依赖版本。只有本机已缓存所有目标平台的依赖元数据时才可加 `--offline`。
 
 ---
 
 ## 3. 用业务模块替换 demo
 
-```bash
-cp -r src/app/modules/demo src/app/modules/order
-```
-
-四个文件的职责：
-
-| 文件 | 写什么 |
-| --- | --- |
-| `schemas.py` | pydantic 输入/输出模型，字段带 `description`、`ge/le`、`min_length` |
-| `service.py` | 纯业务逻辑，不碰 MCP、不碰 HTTP |
-| `errors.py` | 稳定错误码枚举 + 只暴露安全文案的异常 |
-| `mcp.py` | `@mcp.tool(name=...)` 适配层，把异常翻译成 `CODE: 中文说明` |
-
-`mcp.py` 里的 `_call()` 是错误翻译模板，保留它：`ValidationError` 转 `INVALID_REQUEST`，业务异常转各自的码，其余转 `INTERNAL_ERROR`，都不把堆栈暴露给调用方。
-
-### 接线：`src/app/core/application.py` 三处
+业务源码放在 `src/app/modules/order/`。在 `mcp.py` 中实现下列最小示例，工具名在整个服务内唯一。
 
 ```python
-from app.modules.order.mcp import register_tools as register_order_tools
-from app.modules.order.service import OrderService
+from app.core.config import ModuleSettings
+from pydantic import Field
 
-# create_app() 内，FastMCP 构造之后
-register_order_tools(mcp, OrderService(resolved.order_max_items))
-modules = ["order"]
+
+class OrderSettings(ModuleSettings):
+    order_max_items: int = Field(default=50, ge=1, le=1000)
+
+
+def register_tools(mcp, config: OrderSettings, resources):
+    @mcp.tool()
+    def order_limit() -> int:
+        """查询单次订单处理上限。"""
+        return config.order_max_items
 ```
 
-### 删 demo：四件事，少一件测试就红
+修改 `src/app/modules/registry.py` 的导入和清单即可。每个模块有自己的注册函数和可选配置类型。
 
-1. `rm -rf src/app/modules/demo`
-2. 删掉 `application.py` 的两行 import 和一行调用，`modules` 改成你的
-3. 删掉 `core/config.py` 里的 `demo_max_items` 字段
-4. 删掉三份 `.env.*` 里的 `DEMO_MAX_ITEMS` 那一行**连同它上面那行中文注释**
+```python
+from app.core.modules import Module
+from app.modules.order.mcp import OrderSettings, register_tools
 
-第 3、4 步由 `tests/test_config.py::test_environment_templates_cover_all_settings` 强制：它要求「env 变量集合 == Settings 字段集合」，且每个变量上一行必须是注释。
+MODULES = (Module("order", register_tools, OrderSettings),)
+```
 
-**验收点**：`bash ./verify.sh` 全绿。
+删除新工程的 `src/app/modules/demo/` 和 `tests/test_demo.py`，在三份标准配置中用下一节的订单配置替换 demo 配置块。保留通用测试，并为自己的工具补充业务断言。新增第二个模块时，给导入的函数起不同别名，再向元组追加一项。模块名、工具名或配置键重复会在启动前报错。
+
+业务逻辑放入 `service.py`，输入输出和错误分别在 `schemas.py`、`errors.py` 管理。工具适配层只返回稳定错误码和安全文案，不能暴露凭据或底层堆栈。
 
 ---
 
-## 4. 增加配置项（按需）
+## 4. 业务配置和共享资源
 
-`core/config.py` 加一个扁平字段：
-
-```python
-order_max_items: int = Field(default=50, ge=1, le=1000)
-```
-
-三份 `.env.*` 各加两行：
+三份标准配置均需与核心字段和所有已注册模块的字段对应。变量名使用字段名的大写形式，按模块加前缀。
 
 ```ini
-# 单次查询允许返回的最大条目数，单位个，默认 50。
+# 每次允许处理的订单上限，单位条，默认 50，非敏感。
 ORDER_MAX_ITEMS=50
 ```
 
-命名规则：`前缀_分组_字段`，全大写，字段名小写即变量名；**不用双下划线**。沿用 `APP_`、`SERVER_`、`MCP_`、`SECURITY_`、`OBSERVABILITY_`、`NACOS_`，业务自己的另起前缀。
+加载顺序从高到低为进程环境、`.env.<环境>.local`、`.env.<环境>`、字段默认值。真实凭据只放在前两者。无需配置字段时使用 `Module("order", register_tools)`。
 
-需要模块开关时，加 `order_enabled: bool = True`，在 `create_app()` 里包一层 `if resolved.order_enabled:`。
+在装配阶段向同一份 `resources` 登记一次共享客户端。其他工具在调用阶段通过 `resources.get("orders")` 取用。启动、关闭和就绪检查由应用统一处理，参见[开发边界](structure.md)。
 
 ---
 
@@ -266,7 +248,7 @@ python scripts/verify_nacos.py \
 ## 一页速查
 
 ```text
-复制 → 改 5 处身份 → 换模块 → 删 demo 四件事 → 加配置（可选）
+复制 → 修改项目元数据 → 替换模块清单、示例测试和配置 → 同步锁文件
      → verify.sh 绿 → 配 .env.test.local → 升版本 → start.sh test
      → readiness 里 nacos=ready → verify_nacos.py 退出码 0
 ```

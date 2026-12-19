@@ -8,6 +8,8 @@ from typing import Any, TypeVar
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, ValidationError
 
+from app.core.resources import AppResources
+from app.modules.demo.config import DemoSettings
 from app.modules.demo.errors import DemoError, ErrorCode
 from app.modules.demo.schemas import EchoInput, SumInput
 from app.modules.demo.service import DemoService
@@ -28,7 +30,9 @@ def _call(tool: str, run: Callable[[], Result]) -> dict[str, Any]:
     return result.model_dump(mode="json")
 
 
-def register_tools(mcp: FastMCP, service: DemoService) -> None:
+def register_tools(mcp: FastMCP, config: DemoSettings, resources: AppResources) -> None:
+    service = DemoService(config.demo_max_items)
+
     @mcp.tool(name="echo", structured_output=True)
     def echo(text: str, uppercase: bool = False) -> dict[str, Any]:
         """Return the given text unchanged, or upper-cased when asked."""
