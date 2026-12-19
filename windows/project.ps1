@@ -88,7 +88,8 @@ function Invoke-ProjectAction([string]$Action, [string]$Environment, [switch]$Ch
             if (@($details).Count -ne 2) { throw 'Application configuration validation failed.' }
             $listenHost = [string]$details[0]; $port = [int]$details[1]
             $argsList = @('-m', 'uvicorn', 'app.main:app', '--app-dir', (Join-Path $script:Root 'src'), '--host', $listenHost, '--port', [string]$port)
-            Start-OwnedService $script:Python $argsList $listenHost $port '/health' -Environment $Environment
+            $projectName = Invoke-Tool $script:Python @('-I', 'scripts/template.py', 'project-name') -Capture
+            Start-OwnedService $script:Python $argsList $listenHost $port '/health' -Environment $Environment -ProjectName $projectName
         }
         default { throw 'Unsupported action.' }
     }

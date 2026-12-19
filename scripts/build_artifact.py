@@ -3,25 +3,55 @@
 import gzip
 import hashlib
 import io
-import re
 import sys
 import tarfile
 import tempfile
-import tomllib
 from pathlib import Path
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from app.core.identity import project_identity
+
 ROOT_FILES = (
-    "pyproject.toml", "uv.lock", "uv.toml", "README.md", "AGENTS.md", ".gitignore",
-    "install.sh", "verify.sh", "build.sh", "start.sh", "restart.sh", "stop.sh", "clean.sh",
-    ".env.local", ".env.test", ".env.production",
+    "template.json",
+    "pyproject.toml",
+    "uv.lock",
+    "uv.toml",
+    "README.md",
+    "AGENTS.md",
+    ".gitignore",
+    "install.sh",
+    "verify.sh",
+    "build.sh",
+    "start.sh",
+    "restart.sh",
+    "stop.sh",
+    "clean.sh",
+    ".env.local",
+    ".env.test",
+    ".env.production",
 )
 SOURCE_DIRECTORIES = ("src", "scripts", "docs", "windows")
 OPTIONAL_DIRECTORIES = ("standards",)
-EXCLUDED_DIRECTORIES = {"tests", "__pycache__", ".pytest_cache", ".ruff_cache", ".venv", ".runtime"}
+EXCLUDED_DIRECTORIES = {
+    "tests",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".venv",
+    ".venv-windows",
+    ".runtime",
+    ".scratch",
+    ".git",
+    ".mypy_cache",
+}
 
 
 def release_files(root: Path) -> dict[str, bytes]:
     paths = [root / name for name in ROOT_FILES]
+    if (root / "application.json").exists():
+        paths.append(root / "application.json")
     for directory in (*SOURCE_DIRECTORIES, *OPTIONAL_DIRECTORIES):
         source = root / directory
         if directory in OPTIONAL_DIRECTORIES and not source.exists():
@@ -30,6 +60,8 @@ def release_files(root: Path) -> dict[str, bytes]:
             raise ValueError(f"Expected source directory: {source}")
         for path in source.rglob("*"):
             relative = path.relative_to(source)
+            if path.name == "verify_derivation.py" or path.match("test_*.py"):
+                continue
             if any(part in EXCLUDED_DIRECTORIES for part in relative.parts):
                 continue
             if path.is_symlink():
@@ -51,15 +83,12 @@ def build_artifact(root: Path, environment: str) -> Path:
     if environment not in {"local", "test", "production"}:
         raise ValueError("Environment must be local, test or production")
     files = release_files(root)
-    project = tomllib.loads(files["pyproject.toml"].decode("utf-8"))["project"]
+    project = project_identity(root)
     name, version = project["name"], project["version"]
-    if not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", value) for value in (name, version)):
-        raise ValueError("Project name/version must be safe archive names")
     release_name = f"{name}-{version}"
     files["BUILD_ENV"] = f"{environment}\n".encode()
     files["MANIFEST.sha256"] = "".join(
-        f"{hashlib.sha256(data).hexdigest()}  {path}\n"
-        for path, data in sorted(files.items())
+        f"{hashlib.sha256(data).hexdigest()}  {path}\n" for path, data in sorted(files.items())
     ).encode()
     output = root / "dist"
     if output.is_symlink():

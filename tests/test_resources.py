@@ -3,7 +3,10 @@ import asyncio
 import pytest
 
 from app.core.resources import (
-    AppResources, CapabilityDisabledError, CapabilityNotReadyError, CapabilityStartupError,
+    AppResources,
+    CapabilityDisabledError,
+    CapabilityNotReadyError,
+    CapabilityStartupError,
     CapabilityStatus,
 )
 
@@ -81,8 +84,13 @@ def test_get_only_returns_live_clients_and_reports_unavailability():
 
     resources.register("off", enabled=False, start=fail, close=fail)
     resources.register("bad", enabled=True, start=fail, close=lambda: events.append("cleanup"))
-    resources.register("db", enabled=True, start=lambda: events.append("start"),
-                       close=lambda: events.append("close"), value=client)
+    resources.register(
+        "db",
+        enabled=True,
+        start=lambda: events.append("start"),
+        close=lambda: events.append("close"),
+        value=client,
+    )
     with pytest.raises(CapabilityNotReadyError):
         resources.get("db")
     asyncio.run(resources.start())
@@ -98,3 +106,41 @@ def test_get_only_returns_live_clients_and_reports_unavailability():
         resources.get("db")
     assert resources.statuses()["db"] != "ready"
     assert events == ["cleanup", "start", "close"]
+
+
+@pytest.mark.asyncio
+async def test_required_failure_rolls_back_in_reverse_even_if_close_fails():
+    events = []
+    resources = AppResources()
+
+    class Client:
+        def __init__(self, name):
+            self.name = name
+
+        def start(self):
+            events.append("start-" + self.name)
+            if self.name == "third":
+                raise RuntimeError("upstream-secret")
+
+        def close(self):
+            events.append("close-" + self.name)
+            if self.name == "second":
+                raise RuntimeError("cleanup-secret")
+
+    for name in ("first", "second", "third", "fourth"):
+        resources.register(name, enabled=True, required=True, factory=lambda n=name: Client(n))
+    with pytest.raises(CapabilityStartupError, match="third") as error:
+        await resources.start()
+    assert "secret" not in str(error.value)
+    await resources.close()
+    assert events == [
+        "start-first",
+        "start-second",
+        "start-third",
+        "close-third",
+        "close-second",
+        "close-first",
+    ]
+    assert "ready" not in resources.statuses().values()
+    with pytest.raises(CapabilityNotReadyError):
+        resources.get("second")

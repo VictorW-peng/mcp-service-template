@@ -7,13 +7,13 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
 from app.core.config import Settings, load_settings
-from app.core.modules import Module, ServiceMCP, assemble
+from app.core.modules import BusinessApp, assemble
 from app.core.nacos.client import build_nacos_client
 from app.core.nacos.contract import ToolSpec
 from app.core.nacos.registry import NacosRegistry
 from app.core.resources import AppResources
 from app.core.security import RequestSecurityMiddleware
-from app.modules.registry import MODULES
+from app.core.tools import ServiceMCP
 from app.observability.http import install_metrics_endpoint
 from app.observability.logging import configure_logging
 from app.observability.metrics import AppMetrics
@@ -35,23 +35,29 @@ def create_app(
     settings: Settings | None = None,
     *,
     resources: AppResources | None = None,
-    modules: tuple[Module, ...] = MODULES,
+    business: BusinessApp | None = None,
     nacos_client_factory=None,
 ) -> FastAPI:
+    if business is None:
+        from app.modules import application
+
+        business = application
     resolved = settings or load_settings()
     configure_logging(resolved.observability_log_level)
     shared = resources or AppResources()
     mcp = ServiceMCP(
         name=resolved.app_service_name,
         instructions=f"{resolved.app_service_name} MCP tools",
-        streamable_http_path="/mcp", json_response=True, stateless_http=True,
+        streamable_http_path="/mcp",
+        json_response=True,
+        stateless_http=True,
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
             allowed_hosts=resolved.mcp_allowed_hosts,
             allowed_origins=resolved.mcp_allowed_origins,
         ),
     )
-    module_names = assemble(mcp, modules, resolved.app_env, shared)
+    module_names = assemble(mcp, business, resolved.app_env, shared)
     registry = NacosRegistry(
         settings=resolved,
         service_name=resolved.app_service_name,
@@ -79,14 +85,14 @@ def create_app(
                 and resolved.nacos_required
                 and shared.statuses().get("nacos") != "ready"
             ):
-                raise RuntimeError(
-                    shared.error_message("nacos") or "Nacos registration failed"
-                )
+                raise RuntimeError(shared.error_message("nacos") or "Nacos registration failed")
             async with mcp.session_manager.run():
                 app.state.ready = True
-                yield
+                try:
+                    yield
+                finally:
+                    app.state.ready = False
         finally:
-            app.state.ready = False
             await shared.close()
 
     app = FastAPI(title=resolved.app_service_name, lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -104,9 +110,13 @@ def create_app(
     @app.get("/health/readiness")
     def readiness():
         statuses = shared.statuses()
-        ready = app.state.ready and all(value in {"ready", "disabled"} for value in statuses.values())
+        ready = app.state.ready and shared.ready()
         return JSONResponse(
-            {"status": "ready" if ready else "not-ready", "modules": module_names, "capabilities": statuses},
+            {
+                "status": "ready" if ready else "not-ready",
+                "modules": module_names,
+                "capabilities": statuses,
+            },
             status_code=200 if ready else 503,
         )
 

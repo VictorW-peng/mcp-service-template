@@ -2,7 +2,9 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings, load_settings
-from app.modules.registry import MODULES
+from app.core.modules import configuration_keys
+from app.modules import application
+from app.core.environment import standard_files
 
 
 def test_single_program_defaults():
@@ -67,26 +69,41 @@ def test_environment_templates_cover_all_settings():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    expected = {name.upper() for name in Settings.model_fields}
-    for module in MODULES:
-        fields = {name.upper() for name in module.config.model_fields}
-        assert not fields.intersection(expected)
-        expected.update(fields)
-    for environment in ("local", "test", "production"):
-        path = root / f".env.{environment}"
-        lines = path.read_text(encoding="utf-8").splitlines()
-        actual = set()
-        for index, line in enumerate(lines):
-            if line and not line.startswith("#"):
-                key = line.split("=", 1)[0]
-                assert key not in actual
-                actual.add(key)
-                assert index > 0 and lines[index - 1].startswith("#")
-        assert actual == expected
+    for environment, path, values in standard_files(root, configuration_keys(application)):
         parsed = Settings(_env_file=path, security_bearer_token="template-test-token")
         assert parsed.app_env == environment
-        for module in MODULES:
-            module.config(_env_file=path)
+        for module in application.modules:
+            if module.settings_type:
+                module.settings_type(_env_file=path, _env_prefix=module.name.upper() + "_")
+
+
+@pytest.mark.parametrize("replacement", ["", "# 无单位", "SERVER_PORT=42", "SERVER_PORT=SECRET"])
+def test_config_errors_are_safe_and_locatable(tmp_path, replacement):
+    from pathlib import Path
+    from shutil import copyfile
+
+    root = Path(__file__).resolve().parents[1]
+    for env in ("local", "test", "production"):
+        copyfile(root / f".env.{env}", tmp_path / f".env.{env}")
+    file = tmp_path / ".env.test"
+    lines = file.read_text(encoding="utf-8").splitlines()
+    index = next(i for i, text in enumerate(lines) if text.startswith("SERVER_PORT="))
+    if replacement:
+        lines[index - 1] = replacement
+    else:
+        del lines[index]
+    file.write_text("\n".join(lines), encoding="utf-8")
+    with pytest.raises(ValueError, match="SERVER_PORT") as error:
+        standard_files(tmp_path, configuration_keys(application))
+    assert "SECRET" not in str(error.value)
+
+
+def test_file_environment_must_match_even_with_process_override(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.core.config.SERVICE_ROOT", tmp_path)
+    monkeypatch.setenv("APP_ENV", "local")
+    (tmp_path / ".env.local").write_text("APP_ENV=test")
+    with pytest.raises(ValueError, match="APP_ENV"):
+        load_settings()
 
 
 def test_registered_endpoint_must_be_allowed_by_the_transport():
@@ -114,13 +131,14 @@ def test_service_identity_can_be_overridden_without_renaming_project(monkeypatch
     monkeypatch.setenv("APP_SERVICE_NAME", "2-warehouse.mcp")
     monkeypatch.setenv("APP_SERVICE_VERSION", "1.2.4")
     monkeypatch.delenv("OBSERVABILITY_METRICS_NAMESPACE", raising=False)
-    settings = load_settings()
+    settings = Settings()
     assert settings.app_service_name == "2-warehouse.mcp"
     assert settings.app_service_version == "1.2.4"
     assert settings.observability_metrics_namespace == "_2_warehouse_mcp"
 
 
 def test_default_identity_follows_project_metadata(monkeypatch):
+    import json
     import tomllib
     from pathlib import Path
 
@@ -128,6 +146,8 @@ def test_default_identity_follows_project_metadata(monkeypatch):
         monkeypatch.delenv(key, raising=False)
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    if (root / "application.json").exists():
+        project = json.loads((root / "application.json").read_bytes())
     settings = Settings()
     assert settings.app_service_name == project["name"]
     assert settings.app_service_version == project["version"]

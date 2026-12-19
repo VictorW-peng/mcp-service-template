@@ -1,52 +1,56 @@
 # MCP 模块结构与开发边界
 
-本工程采用一个 ASGI 应用、统一 /mcp transport 和一套配置/依赖。入口为 src/app/main.py，core/application.py 负责装配，示例模块与共享资源共用鉴权和生命周期。
+入口为 `src/app/main.py`。它向 `core/application.py` 的 `create_app(business=application)` 传入唯一清单。所有工具共用同一 FastMCP、`/mcp`、入口鉴权和生命周期。Nacos 从该实例读取工具。直连时关闭注册，模块不接触注册中心。
 
-## 模块与资源
+## 从原有装配方式迁移
 
-| 目录/文件 | 当前职责 |
-| --- | --- |
-| core/ | 配置、入口鉴权、应用装配、启动与关闭 |
-| core/resources.py | 共享资源的注册、启动、关闭与就绪状态 |
-| core/nacos/ | Nacos 注册编排、SDK 适配、工具契约比较与失败分类 |
-| core/modules.py | 模块配置注入、模块名和工具名冲突校验 |
-| modules/registry.py | 业务模块的显式装配清单 |
-| modules/demo/mcp.py | 显式注册示例工具 |
-| modules/demo/schemas.py、service.py、errors.py | 输入输出、业务逻辑和错误码 |
-| observability/ | 日志与 Prometheus 指标 |
+- 将 `modules/registry.py` 的 `MODULES` 移至 `modules/application.py`，改用 `application = BusinessApp(modules=(... ,))`。原 `Module` 改成 `ModuleDefinition`，测试从 `modules=` 迁至 `business=`。空清单用 `BusinessApp()`，只有 local 环境允许零工具。
+- 业务只从 `app.extensions` 和领域代码导入。原三参数回调改成同步的 `register_tools(tools, context)`。在 `mcp.py` 用 `@tools.tool()` 或显式名称注册同步、异步工具。名称默认取函数名，跨模块和同模块都要唯一。
+- `ModuleContext[T]` 提供 `module_name`、`settings` 和 `resources`。配置类型继承 `ModuleSettings`，字段从 `demo_max_items` 迁为 `max_items`，环境变量仍是 `DEMO_MAX_ITEMS`。模块名用小写蛇形，避开框架和 shared 前缀。三份标准配置同步增删变量及说明。完整键冲突会阻止装配。
+- `service.py` 仅接收明确依赖。适配层可抛出 `PublicToolError` 表达已脱敏的业务错误，禁止传入原始异常、参数或凭据。保持工具输入输出，变更契约时提升 `APP_SERVICE_VERSION`。完整示例见[派生指南](onboarding.md)。
 
-工具名称与参数契约见 [使用指南](guide.md)。mcp.py 是各领域的显式注册清单，复杂实现可拆辅助文件；模块共用进程、端口、依赖和根级启停脚本。
+## 共享与私有资源
 
-模块通过 `modules/registry.py` 的 `MODULES` 显式注册。每个 `Module` 指定模块名、同步的 `register_tools(mcp, config, resources)` 和可选配置类型。模块名以小写英文字母开头，仅含小写字母、数字和下划线。去掉某个模块的清单项和导入即可停止装配。工具名来自实际注册，Nacos 读取同一实例的工具清单。详见[派生示例](onboarding.md)。
-
-## 配置与资源生命周期
-
-核心 `Settings` 与模块自己的 `ModuleSettings` 子类使用同一套环境覆盖规则。示例的 `demo_max_items` 已移到 `modules/demo/config.py`，部署仍使用 `DEMO_MAX_ITEMS`。自定义装配代码需改为接收对应模块的配置对象。
-
-共享客户端由业务装配代码创建一次，连接工作放在启动回调里，避免构造时访问外部系统。例如在统一的业务装配入口登记客户端，再在工具调用时取用。
+以下片段假定领域层已提供带 `start()` 和 `close()` 的客户端，两者均可同步或异步。工厂同步构造对象，在启动阶段连接。把取用函数交给业务服务，每次操作前取用。
 
 ```python
-resources.register("orders", enabled=config.orders_enabled,
-                   start=client.start, close=client.close, value=client)
+from app.extensions import BusinessApp, ModuleDefinition
 
-# 工具执行阶段
-orders = resources.get("orders")
+
+def shared(resources):
+    resources.register("shared.orders", factory=OrdersClient, required=True)
+
+
+def private(resources, settings):
+    resources.register("stock.cache", factory=Cache, enabled=settings.cache_enabled, required=False)
+
+
+def register_tools(tools, context):
+    orders = context.resources.provider("shared.orders")
+    cache = context.resources.provider("stock.cache")
+
+    @tools.tool()
+    def order_count() -> int:
+        return orders().count()
+
+    @tools.tool()
+    def cached_count() -> int:
+        return cache().count()
+
+
+stock = ModuleDefinition("stock", register_tools, StockSettings,
+                         register_resources=private, shared_resources=("shared.orders",))
+application = BusinessApp(modules=(stock,), register_shared_resources=shared)
 ```
 
-| 状态 | 取用结果 |
+第二个模块只需声明 `shared_resources=("shared.orders",)`。未知、未声明和跨模块私有引用在装配时失败。资源按登记顺序启动，关闭前撤销就绪并逆序释放，单项关闭异常不会阻断其余清理。
+
+| 情况 | 工具与就绪 |
 | --- | --- |
-| 未登记 | `KeyError`，检查装配清单 |
-| 未启用 | `CapabilityDisabledError`，跳过启停，不阻塞就绪 |
-| 已启用但启动失败 | `CapabilityStartupError`，清理失败的客户端，整体就绪返回 503 |
-| 尚未启动、已关闭或未提供客户端 | `CapabilityNotReadyError` |
-| 已就绪 | 返回同一客户端实例 |
+| 禁用 | 跳过工厂和启停，取用抛出 `CapabilityDisabledError` |
+| 启动前、关闭后或无实例 | `CapabilityNotReadyError` |
+| 必要资源失败 | 清理部分初始化和已启动资源，抛出 `CapabilityStartupError` 阻止启动 |
+| 显式可选资源失败 | 相关调用报告启动失败，其他工具仍可用。资源显示 error，其他条件满足时就绪为 200 |
+| 原有资源失败 | 默认就绪 503。Nacos 强制注册失败时阻止启动 |
 
-工具在业务边界将异常转成公开错误，调用方不应看到上游错误详情。不同模块可共享一个资源名，不能重复登记。应用按登记顺序启动，逆序关闭，失败不阻止其他独立资源启动。保留 `nacos` 名称用于核心注册服务。
-
-## 开发与验证
-
-正式功能先填写 `standards/templates/service-feature-design.md`（初始化时复制到项目根 `standards/`），再补充 Tool/Schema、幂等与限额、鉴权和客户端兼容验收。实现遵循 `mcp.py → service → 领域实现`，参数模型与外部 SDK 类型在边界转换；不增设第二个进程入口。
-
-新增功能先明确 Tool、Schema、业务服务、外部客户端、限额和错误语义，再接入领域注册清单。保留现有工具契约，破坏性变化须同时维护客户端兼容策略，并提升 APP_SERVICE_VERSION。
-
-测试根采用 importlib 导入模式，运行统一业务与 MCP 协议测试。真实 Nacos 联调和生产环境验收单独执行。构建与运行命令见 [使用指南](guide.md)，运行资源白名单由 scripts/build_artifact.py 和对应测试维护。
+开发前明确工具、Schema、服务、客户端、限额和错误码。参照 `standards/templates/service-feature-design.md`（派生时复制）和[验证与交付说明](guide.md)。检查模块配置、资源及协议的公开行为，不另建启动器或端口。

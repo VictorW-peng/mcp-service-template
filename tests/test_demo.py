@@ -1,22 +1,17 @@
-import asyncio
-
 import pytest
-from mcp.server.fastmcp import FastMCP
 
 from app.core.application import create_app
 from app.core.config import Settings
-from app.core.resources import AppResources
 from app.modules.demo.config import DemoSettings
 from app.modules.demo.errors import DemoLimitError
-from app.modules.demo.mcp import register_tools
 from app.modules.demo.schemas import EchoInput, SumInput
 from app.modules.demo.service import DemoService
 
 
-def test_tools_are_registered_on_the_server():
-    mcp = FastMCP(name="demo")
-    register_tools(mcp, DemoSettings(demo_max_items=3), AppResources())
-    assert {tool.name for tool in asyncio.run(mcp.list_tools())} == {"echo", "sum_numbers"}
+@pytest.mark.parametrize("limit", [0, 1001])
+def test_limit_configuration_is_bounded(limit):
+    with pytest.raises(ValueError):
+        DemoSettings(max_items=limit)
 
 
 def test_echo_can_upper_case_the_text():
@@ -47,3 +42,46 @@ async def test_demo_protocol_and_configured_limit(monkeypatch, mcp_client):
         too_many = await session.call_tool("sum_numbers", {"numbers": [1, 2, 3, 4]})
         assert too_many.isError
         assert "DEMO_LIMIT_EXCEEDED" in too_many.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_demo_contract_and_boundaries(mcp_client, monkeypatch):
+    monkeypatch.delenv("DEMO_MAX_ITEMS", raising=False)
+    app = create_app(Settings(security_bearer_token="protocol-test-token"))
+    async with mcp_client(app) as session:
+        tools = {t.name: t for t in (await session.list_tools()).tools}
+        assert set(tools) == {"echo", "sum_numbers"}
+        echo = tools["echo"].inputSchema
+        assert echo["required"] == ["text"]
+        assert echo["properties"]["text"]["type"] == "string"
+        assert echo["properties"]["uppercase"]["default"] is False
+        numbers = tools["sum_numbers"].inputSchema
+        assert numbers["required"] == ["numbers"]
+        assert numbers["properties"]["numbers"]["items"] == {"type": "number"}
+        assert all(t.outputSchema["type"] == "object" for t in tools.values())
+        for text in ("a", "a" * 2000):
+            result = await session.call_tool("echo", {"text": text})
+            assert result.structuredContent == {"text": text}
+        for name, args in (
+            ("echo", {"text": ""}),
+            ("echo", {"text": "s" * 2001}),
+            ("sum_numbers", {"numbers": []}),
+        ):
+            error = await session.call_tool(name, args)
+            assert error.isError and "DEMO_INVALID_REQUEST" in error.content[0].text
+        result = await session.call_tool("sum_numbers", {"numbers": [1] * 50})
+        assert result.structuredContent == {"total": 50, "count": 50}
+        error = await session.call_tool("sum_numbers", {"numbers": [1] * 51})
+        assert error.isError and "DEMO_LIMIT_EXCEEDED" in error.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_demo_unexpected_failure_has_only_public_code(monkeypatch, mcp_client, caplog):
+    def fail(self, request):
+        raise RuntimeError("private-upstream-detail")
+
+    monkeypatch.setattr(DemoService, "echo", fail)
+    async with mcp_client(create_app(Settings())) as session:
+        result = await session.call_tool("echo", {"text": "private-request-detail"})
+        assert result.isError and "DEMO_INTERNAL_ERROR" in result.content[0].text
+        assert "private-" not in str(result) + caplog.text

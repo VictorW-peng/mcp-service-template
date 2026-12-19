@@ -5,6 +5,7 @@ from app.core.application import create_app
 from app.core.config import Settings
 from app.core.nacos.errors import NacosUnavailableError
 from app.core.resources import AppResources
+from app.extensions import BusinessApp
 
 NACOS = {
     "nacos_enabled": True,
@@ -45,6 +46,7 @@ def test_failed_registration_marks_readiness_unhealthy():
     app = create_app(
         settings(),
         resources=AppResources(),
+        business=BusinessApp(),
         nacos_client_factory=lambda _: FailingClient(),
     )
     with TestClient(app) as client:
@@ -58,6 +60,7 @@ def test_required_registration_failure_stops_startup():
     app = create_app(
         settings(nacos_required=True),
         resources=AppResources(),
+        business=BusinessApp(),
         nacos_client_factory=lambda _: FailingClient(),
     )
     with pytest.raises(RuntimeError):
@@ -69,6 +72,7 @@ def test_disabled_registration_is_reported_as_disabled():
     app = create_app(
         Settings(security_bearer_token="protocol-test-token", nacos_enabled=False),
         resources=AppResources(),
+        business=BusinessApp(),
     )
     with TestClient(app) as client:
         response = client.get("/health/readiness")

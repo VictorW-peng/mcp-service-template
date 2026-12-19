@@ -1,36 +1,8 @@
-"""Run the official MCP client against a real, ephemeral loopback endpoint."""
+from contextlib import asynccontextmanager
 
-import socket
-from contextlib import asynccontextmanager, contextmanager
-from threading import Thread
-import time
-
-import httpx
-from mcp import ClientSession
-from mcp.client.streamable_http import streamable_http_client
 import pytest
-import uvicorn
 
-
-@contextmanager
-def running_server(app):
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-    thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 10
-        while not server.started and thread.is_alive() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert server.started
-        yield f"http://127.0.0.1:{port}/mcp"
-    finally:
-        server.should_exit = True
-        thread.join(timeout=10)
-        listener.close()
-        assert not thread.is_alive()
+from tests.support.protocol import client_session, running_server
 
 
 @pytest.fixture
@@ -38,18 +10,21 @@ def mcp_client():
     @asynccontextmanager
     async def connect(app):
         with running_server(app) as url:
-            async with httpx.AsyncClient(
-                headers={
-                    "Authorization": "Bearer protocol-test-token",
-                    "X-Request-ID": "protocol-001",
-                },
-                trust_env=False,
-                timeout=15,
-            ) as http_client:
-                async with streamable_http_client(url, http_client=http_client) as (read, write, _):
-                    async with ClientSession(read, write) as session:
-                        info = await session.initialize()
-                        assert info.serverInfo.name == app.title
-                        yield session
+            async with client_session(url, app.title) as session:
+                yield session
 
     return connect
+
+
+@pytest.fixture(autouse=True)
+def isolated_configuration(tmp_path, monkeypatch):
+    """The host's deployment and private overrides must never influence protocol tests."""
+    import os
+    from app.core import config
+
+    for key in os.environ:
+        if key.upper().startswith(
+            ("APP_", "SERVER_", "MCP_", "NACOS_", "SECURITY_", "OBSERVABILITY_", "ALPHA_", "BETA_")
+        ):
+            monkeypatch.delenv(key)
+    monkeypatch.setattr(config, "SERVICE_ROOT", tmp_path)

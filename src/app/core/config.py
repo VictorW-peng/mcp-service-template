@@ -2,18 +2,18 @@
 
 import fnmatch
 import os
-import re
-import tomllib
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, ValidationError, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
+from dotenv import dotenv_values
+
+from app.core.identity import metrics_namespace, project_identity
 
 SERVICE_ROOT = Path(__file__).resolve().parents[3]
 
-with (SERVICE_ROOT / "pyproject.toml").open("rb") as project_file:
-    PROJECT = tomllib.load(project_file)["project"]
+PROJECT = project_identity(SERVICE_ROOT)
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -49,6 +49,8 @@ class ModuleSettings(BaseSettings):
         env_ignore_empty=True,
         case_sensitive=False,
         extra="ignore",
+        dotenv_filtering="only_existing",
+        hide_input_in_errors=True,
     )
 
 
@@ -69,8 +71,8 @@ class Settings(ModuleSettings):
 
     observability_log_level: str = "INFO"
     observability_metrics_namespace: str = Field(
-        default_factory=lambda data: re.sub(r"^(?=\d)|[.-]", "_", data["app_service_name"]),
-        pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$"
+        default_factory=lambda data: metrics_namespace(data["app_service_name"]),
+        pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$",
     )
 
     nacos_enabled: bool = False
@@ -116,7 +118,7 @@ class Settings(ModuleSettings):
                 for pattern in self.mcp_allowed_hosts
             ):
                 raise ValueError(
-                    f"MCP_ALLOWED_HOSTS must cover the registered endpoint {advertised}; "
+                    "MCP_ALLOWED_HOSTS must cover the registered endpoint; "
                     "add the host:port pattern or fix NACOS_PUBLIC_HOST / NACOS_PUBLIC_PORT"
                 )
         return self
@@ -126,12 +128,30 @@ def environment_files(environment: str) -> tuple[Path, Path]:
     return SERVICE_ROOT / f".env.{environment}", SERVICE_ROOT / f".env.{environment}.local"
 
 
+def read_settings[T: ModuleSettings](model: type[T], environment: str, prefix: str = "") -> T:
+    files = environment_files(environment)
+    try:
+        return model(_env_file=files, _env_prefix=prefix)
+    except ValidationError as exc:
+        fields = {prefix + str(e["loc"][0]).upper() for e in exc.errors() if e["loc"]}
+        if fields:
+            raise ValueError(f"Invalid configuration: {', '.join(sorted(fields))}") from None
+        if model is Settings:
+            raise  # Framework validators report only field names and the violated rule.
+        raise ValueError(f"Invalid configuration for {prefix}") from None
+    except SettingsError:
+        raise ValueError(f"Invalid configuration for {prefix or 'service'}") from None
+
+
 def load_settings() -> Settings:
     environment = os.environ.get("APP_ENV", "local")
     if environment not in {"local", "test", "production"}:
         raise ValueError("APP_ENV must be local, test or production")
-    # ".env.<env>.local" is gitignored and holds real addresses or credentials for one host.
-    settings = Settings(_env_file=environment_files(environment))
+    for path in environment_files(environment):
+        selected = dotenv_values(path).get("APP_ENV", environment)
+        if selected != environment:
+            raise ValueError("APP_ENV does not match the selected environment file")
+    settings = read_settings(Settings, environment)
     if settings.app_env != environment:
         raise ValueError("APP_ENV does not match the selected environment file")
     return settings

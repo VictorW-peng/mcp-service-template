@@ -1,1 +1,3 @@
-"""Business modules; each one registers its tools explicitly."""
+from .application import application
+
+__all__ = ["application"]

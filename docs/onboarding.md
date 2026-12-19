@@ -8,6 +8,8 @@
 
 ## 0. 先决条件
 
+离线初始化只需 Python 3.13。完成第 5 节的直连验证需要 uv 和锁定依赖。下表的注册中心、网络和账号只用于第 6 节起的可选联调。
+
 | 项 | 要求 | 自检 |
 | --- | --- | --- |
 | Python | 3.13 | `python3.13 -V` |
@@ -26,13 +28,14 @@
 ## 1. 复制工程
 
 ```bash
-git -C /path/to/mcp-service-template rev-parse HEAD    # 记录来源提交，写入新项目 README
+source_commit=$(git -C /path/to/mcp-service-template rev-parse HEAD)
 rsync -a \
   --exclude .git --exclude .venv --exclude .venv-windows \
   --exclude .runtime --exclude dist --exclude .scratch \
   --exclude .env --exclude .env.private --exclude '.env.*.local' --exclude .pytest_cache --exclude .ruff_cache --exclude __pycache__ --exclude wheels \
   /path/to/mcp-service-template/ /path/to/my-service/
 cd /path/to/my-service
+printf '\n来源模板提交 `%s`\n' "$source_commit" >> README.md
 ```
 
 不复制的原因：`.venv` 跨机器不可复用；`.runtime` 是进程状态；`.scratch` 是本地笔记；`.env.<env>.local` 是别人的真实凭据。
@@ -41,54 +44,65 @@ cd /path/to/my-service
 
 ---
 
-## 2. 从项目元数据派生服务身份
+## 2. 在独立副本初始化
 
-先停止原工程，在新工程的 `pyproject.toml` 中修改 `[project]` 的 `name`、`version` 和 `description`。选用独立项目名，确认 Nacos 命名空间内没有同名的其他服务，核对监听端口。示例项目名为 `order-mcp`，版本为 `1.0.0`。
+```bash
+python3.13 scripts/template.py init order-mcp 1.0.0
+python3.13 scripts/template.py check
+```
 
-| 标识 | 默认来源 | 覆盖与作用范围 |
+`template.json` 保存模板名和版本，`application.json` 保存新工程名、软件版本和来源模板快照。保留 README 中的完整来源提交。初始化一次写入三份标准配置的服务名、定义版本和指标前缀，保留其他配置及示例。重复执行会拒绝覆盖。检查失败时先处理冲突，原有进程须通过原工程的停止入口核验后停止。
+
+| 标识 | 初始化结果 | 后续变更 |
 | --- | --- | --- |
-| 工程名与发行版本 | `pyproject.toml` | 确定 `dist/order-mcp-1.0.0-local.tar.gz` 等产物名称 |
-| 服务名 | 项目名 | `APP_SERVICE_NAME`，用于 FastMCP、健康检查与 Nacos |
-| 工具契约版本 | 发行版本 | `APP_SERVICE_VERSION`，工具增删或参数契约变化时提升，见第 7 节 |
-| 指标前缀 | 有效服务名 | 点和连字符转换为下划线，数字开头补下划线，也可设置 `OBSERVABILITY_METRICS_NAMESPACE` |
-| 进程记录 | 工程根与项目名 | Linux 使用 `.runtime/order-mcp.pid` 和同名日志，Windows 使用各自工程根下的 `.runtime/windows/service.json` |
+| 工程身份 | `order-mcp`、`1.0.0` | 在应用清单维护，决定制品名和 Linux PID、日志文件名。Windows 的 `.runtime/windows/service.json` 记录工程名 |
+| 服务名 | `APP_SERVICE_NAME=order-mcp` | 可按部署覆盖，供 FastMCP、健康检查和注册使用 |
+| 定义版本 | `APP_SERVICE_VERSION=1.0.0` | 增删工具或改契约时提升，允许与软件版本独立变化 |
+| 指标前缀 | `OBSERVABILITY_METRICS_NAMESPACE=order_mcp` | 可按部署覆盖 |
 
-三份标准配置中上述三个覆盖项留空即可。改服务名不会自动下线旧注册。改项目前须通过原脚本停止进程，防止遗留 PID 记录导致冲突。项目改名或变更发行版本后，执行 `uv lock --config-file uv.toml --no-python-downloads` 同步工程元数据，核对锁文件差异，保留第三方依赖版本。只有本机已缓存所有目标平台的依赖元数据时才可加 `--offline`。
-
----
+保留 `pyproject.toml` 和 `uv.lock`。未初始化模板从 Python 项目元数据取得身份。已存在但损坏的清单会阻止启动和构建。改工程名之前先停服，变更部署服务名不会改变进程归属。
 
 ## 3. 用业务模块替换 demo
 
-业务源码放在 `src/app/modules/order/`。在 `mcp.py` 中实现下列最小示例，工具名在整个服务内唯一。
+在 `src/app/modules/order/mcp.py` 声明工具和配置。工具公开名在整个服务内唯一。
 
 ```python
-from app.core.config import ModuleSettings
 from pydantic import Field
+from app.extensions import ModuleContext, ModuleSettings, ToolRegistry
 
 
 class OrderSettings(ModuleSettings):
-    order_max_items: int = Field(default=50, ge=1, le=1000)
+    max_items: int = Field(default=50, ge=1, le=1000)
 
 
-def register_tools(mcp, config: OrderSettings, resources):
-    @mcp.tool()
+def register_tools(tools: ToolRegistry, context: ModuleContext[OrderSettings]):
+    @tools.tool()
     def order_limit() -> int:
         """查询单次订单处理上限。"""
-        return config.order_max_items
+        return context.settings.max_items
 ```
 
-修改 `src/app/modules/registry.py` 的导入和清单即可。每个模块有自己的注册函数和可选配置类型。
+在 `src/app/modules/order/module.py` 声明模块。
 
 ```python
-from app.core.modules import Module
-from app.modules.order.mcp import OrderSettings, register_tools
+from app.extensions import ModuleDefinition
+from .mcp import OrderSettings, register_tools
 
-MODULES = (Module("order", register_tools, OrderSettings),)
+module = ModuleDefinition("order", register_tools, settings_type=OrderSettings)
 ```
 
-删除新工程的 `src/app/modules/demo/` 和 `tests/test_demo.py`，在三份标准配置中用下一节的订单配置替换 demo 配置块。保留通用测试，并为自己的工具补充业务断言。新增第二个模块时，给导入的函数起不同别名，再向元组追加一项。模块名、工具名或配置键重复会在启动前报错。
+替换 `src/app/modules/application.py` 中的导入和清单。
 
-业务逻辑放入 `service.py`，输入输出和错误分别在 `schemas.py`、`errors.py` 管理。工具适配层只返回稳定错误码和安全文案，不能暴露凭据或底层堆栈。
+```python
+from app.extensions import BusinessApp
+from .order.module import module as order
+
+application = BusinessApp(modules=(order,))
+```
+
+删除副本内的 `src/app/modules/demo/`、`tests/test_demo.py` 和三份标准配置里的 demo 配置及注释。加入下一节的订单配置，三份 `APP_SERVICE_VERSION` 一并提升到 `1.1.0`。增加第二个模块时将其追加到元组，移除时同步删除清单项、导入、源码、专测和配置，提升定义版本。只有 local 允许零工具。
+
+业务逻辑放入 `service.py`，输入输出和错误分别在 `schemas.py`、`errors.py` 管理。工具适配层只返回稳定错误码和安全文案。
 
 ---
 
@@ -101,9 +115,9 @@ MODULES = (Module("order", register_tools, OrderSettings),)
 ORDER_MAX_ITEMS=50
 ```
 
-加载顺序从高到低为进程环境、`.env.<环境>.local`、`.env.<环境>`、字段默认值。真实凭据只放在前两者。无需配置字段时使用 `Module("order", register_tools)`。
+加载顺序从高到低为进程环境、`.env.<环境>.local`、`.env.<环境>`、字段默认值。真实凭据只放在前两者。无需配置字段时使用 `ModuleDefinition("order", register_tools)`。
 
-在装配阶段向同一份 `resources` 登记一次共享客户端。其他工具在调用阶段通过 `resources.get("orders")` 取用。启动、关闭和就绪检查由应用统一处理，参见[开发边界](structure.md)。
+在共享登记回调中提供客户端工厂，模块声明依赖后用 `context.resources.provider("shared.orders")` 获取延迟取用函数。启动、关闭和就绪检查由应用统一处理，参见[开发边界](structure.md)。
 
 ---
 
@@ -112,7 +126,7 @@ ORDER_MAX_ITEMS=50
 ```bash
 bash ./install.sh
 bash ./verify.sh
-APP_ENV=local bash ./start.sh local
+NACOS_ENABLED=false NACOS_REQUIRED=false bash ./start.sh local
 curl -s http://127.0.0.1:18082/health/readiness
 ```
 
@@ -123,7 +137,7 @@ curl -s http://127.0.0.1:18082/health/readiness
 macOS 上 `start.sh` 会拒绝执行（依赖 Linux 的 `/proc`），改用：
 
 ```bash
-APP_ENV=local PYTHONPATH=src .venv/bin/python -m uvicorn app.main:app \
+APP_ENV=local NACOS_ENABLED=false NACOS_REQUIRED=false PYTHONPATH=src .venv/bin/python -m uvicorn app.main:app \
   --app-dir src --host 127.0.0.1 --port 18082
 ```
 
@@ -180,7 +194,7 @@ MCP_ALLOWED_HOSTS='["127.0.0.1:*","localhost:*","10.0.0.20:*"]'
 - 同版本 + 不同契约：启动被拒，日志与 readiness 给出 `nacos-conflict`，提示升版本。
 - 新版本：正常发布，旧版本保留，调用方可按版本回退。
 
-派生工程第一版建议直接 `1.0.0`。
+本例替换工具后使用定义版本 `1.1.0`，软件版本仍为 `1.0.0`。
 
 ---
 
@@ -208,8 +222,8 @@ APP_ENV=test bash ./start.sh test
 
 ```bash
 python scripts/verify_nacos.py \
-  --env test --version 1.0.0 \
-  --tool order_query --args '{"page":1}' --expect '...'
+  --env test --version 1.1.0 \
+  --tool order_limit --args '{}' --expect '50'
 ```
 
 它依次做：按精确版本发现 → 连接端点 → `tools/list` → `tools/call`。
@@ -248,7 +262,7 @@ python scripts/verify_nacos.py \
 ## 一页速查
 
 ```text
-复制 → 修改项目元数据 → 替换模块清单、示例测试和配置 → 同步锁文件
+记录提交并复制 → init 和 check → 替换模块、专测和配置 → 提升定义版本
      → verify.sh 绿 → 配 .env.test.local → 升版本 → start.sh test
      → readiness 里 nacos=ready → verify_nacos.py 退出码 0
 ```

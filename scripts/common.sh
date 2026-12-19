@@ -15,16 +15,21 @@ require_python() {
 # Use the build identity even when a deployment overrides the Nacos service name.
 set_process_paths() {
   require_python || return 1
-  local project_name record
-  project_name="$("${VENV_PYTHON}" -I -c \
-    'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["name"])' \
-    "${SERVICE_ROOT}/pyproject.toml")" || return 1
+  local project_name
+  project_name="$("${VENV_PYTHON}" -I "${SERVICE_ROOT}/scripts/template.py" project-name)" || return 1
   [[ "${project_name}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || { echo "Invalid project name." >&2; return 1; }
   PID_FILE="${RUNTIME_DIR}/${project_name}.pid"
   PROCESS_LOG_FILE="${RUNTIME_DIR}/${project_name}.log"
-  for record in "${RUNTIME_DIR}"/*.pid; do
-    if [ -e "${record}" ] && [ "${record}" != "${PID_FILE}" ]; then
-      echo "Conflicting process record: ${record}. Stop the original service before renaming." >&2
+  check_process_records "${PID_FILE}"
+}
+
+check_process_records() {
+  local record
+  for record in "${RUNTIME_DIR}"/*.pid "${RUNTIME_DIR}"/*.pid.next "${RUNTIME_DIR}"/windows/service*.json; do
+    [ -e "${record}" ] || [ -L "${record}" ] || continue
+    if [ -L "${record}" ] || [ "${record}" != "${1:-}" ] || [ ! -f "${record}" ] ||
+       ! [[ "$(<"${record}")" =~ ^[1-9][0-9]*$ ]]; then
+      echo "Conflicting or invalid process record: ${record}. Use its original lifecycle entrypoint." >&2
       return 1
     fi
   done
@@ -39,7 +44,7 @@ lock_runtime() {
 }
 
 process_alive() {
-  [[ "$1" =~ ^[1-9][0-9]*$ ]] && kill -0 "$1" 2>/dev/null
+  [[ "$1" =~ ^[1-9][0-9]*$ ]] && { kill -0 "$1" 2>/dev/null || [ -d "/proc/$1" ]; }
 }
 
 managed_process() {
@@ -51,11 +56,5 @@ managed_process() {
 }
 
 require_stopped() {
-  local record
-  for record in "${RUNTIME_DIR}"/*.pid; do
-    if [ -f "${record}" ] && process_alive "$(<"${record}")"; then
-      echo "PID file points to a live process; use stop.sh before changing runtime files." >&2
-      return 1
-    fi
-  done
+  check_process_records
 }

@@ -135,8 +135,9 @@ function Get-OwnedProcess($State) {
 function Assert-Stopped {
     if (Test-Path -LiteralPath $script:StatePath) { throw 'Windows process record exists; run windows/stop.ps1 first.' }
     # Linux and legacy Windows entrypoints have separate records. Do not mutate their state.
-    $records = Join-Path $script:Root '.runtime/*.pid'
-    if (Test-Path -Path $records -PathType Leaf) {
+    $records = @('.runtime/*.pid', '.runtime/*.pid.next', '.runtime/windows/service.next.json') |
+        ForEach-Object { Join-Path $script:Root $_ }
+    if ($records | Where-Object { Test-Path -Path $_ -PathType Leaf }) {
         throw 'A Linux or legacy service record exists; stop it using its original entrypoint first.'
     }
 }
@@ -162,9 +163,12 @@ function Stop-OwnedService {
     Write-Output 'Windows service stopped; logs retained.'
 }
 
-function Start-OwnedService([string]$File, [string[]]$Arguments, [string]$ListenHost, [int]$Port, [string]$HealthPath = '', [string]$Environment = 'local') {
+function Start-OwnedService([string]$File, [string[]]$Arguments, [string]$ListenHost, [int]$Port, [string]$HealthPath = '', [string]$Environment = 'local', [string]$ProjectName = '') {
     $state = Read-State
     if ($state) {
+        if ($state.PSObject.Properties.Name -contains 'projectName' -and $state.projectName -cne $ProjectName) {
+            throw 'Project name changed. Stop the previous service with its original record first.'
+        }
         if (Get-OwnedProcess $state) {
             $activeEnvironment = 'local'
             if ($state.PSObject.Properties.Name -contains 'environment') { $activeEnvironment = $state.environment }
@@ -188,7 +192,7 @@ function Start-OwnedService([string]$File, [string[]]$Arguments, [string]$Listen
     $process = Get-CimInstance Win32_Process -Filter "ProcessId = $($child.Id)"
     if (-not $process) { throw 'Windows worker exited; inspect .runtime/windows/worker.log.' }
     $pendingState = Join-Path $script:Runtime 'service.next.json'
-    Write-Utf8 $pendingState (@{ root = $script:Root; processId = $child.Id; token = $token; environment = $Environment;
+    Write-Utf8 $pendingState (@{ root = $script:Root; projectName = $ProjectName; processId = $child.Id; token = $token; environment = $Environment;
         created = $process.CreationDate.ToUniversalTime().Ticks.ToString(); executable = $process.ExecutablePath } | ConvertTo-Json)
     [IO.File]::Move($pendingState, $script:StatePath)
     $targetHost = $ListenHost

@@ -15,7 +15,7 @@ mcp-service-template/
       security.py           入口鉴权与请求 ID
       nacos/                注册编排、SDK 适配、契约比较、失败分类
     modules/
-      registry.py           显式业务模块清单
+      application.py        显式业务模块清单
       demo/
         config.py           示例模块独立配置
         mcp.py              工具注册
@@ -29,7 +29,7 @@ mcp-service-template/
   docs/                     结构、迁移与开发约定
 ```
 
-新增模块时在 `modules/registry.py` 中登记模块、注册函数和配置类型，保留单应用与单入口。业务配置随模块维护，三份环境配置同步更新。详见[派生与注册指南](onboarding.md)。
+新增模块时在 `modules/application.py` 中登记模块、注册函数和配置类型，保留单应用与单入口。业务配置随模块维护，三份环境配置同步更新。详见[派生与注册指南](onboarding.md)。
 
 ## 服务与工具
 
@@ -65,9 +65,9 @@ start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产�
 
 ## 配置与安全
 
-按 APP_ENV 读取 `.env.local`、`.env.test` 或 `.env.production`，进程环境变量优先。变量名就是核心与模块配置字段名的大写形式，没有嵌套分隔符：改一个字段就对应改一个变量。
+按 APP_ENV 读取 `.env.local`、`.env.test` 或 `.env.production`，进程环境变量优先。框架字段直接大写，模块字段在大写后加上模块名前缀，如 `demo.max_items` 对应 `DEMO_MAX_ITEMS`。
 
-- APP_ENV、APP_SERVICE_NAME、APP_SERVICE_VERSION：运行环境、服务名和定义版本。服务名和版本留空时读取 `pyproject.toml`。
+- APP_ENV、APP_SERVICE_NAME、APP_SERVICE_VERSION：运行环境、服务名和定义版本。服务名和版本留空时默认读取工程身份，派生后由 `application.json` 提供，原始模板由 `pyproject.toml` 提供。
 - SERVER_HOST、SERVER_PORT：HTTP 监听地址与统一端口，默认 `127.0.0.1:18082`。
 - SECURITY_BEARER_TOKEN：统一 MCP Token，客户端使用 `Authorization: Bearer <token>`；test/production 或非回环监听必须配置。
 - MCP_ALLOWED_HOSTS、MCP_ALLOWED_ORIGINS：JSON 数组，保留 SDK 的 DNS rebinding 防护；登记给 Nacos 的地址必须被 MCP_ALLOWED_HOSTS 覆盖，否则启动即报配置错误。
@@ -98,5 +98,7 @@ test/production 默认启用，local 默认关闭。启动时按 APP_SERVICE_NAM
 verify.sh 在同一个环境执行 Ruff 和全部 pytest。单元测试覆盖配置校验、工具限额、契约比较和失败分类；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，并验证鉴权、未知工具和限额错误。
 
 build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项目名>-<版本>-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本、文档和 Windows 入口，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
+
+在模板开发目录运行 `.venv/bin/python scripts/verify_derivation.py`，Windows 使用 `.venv-windows\Scripts\python.exe scripts/verify_derivation.py` 并预备离线安装缓存。脚本在临时副本初始化、删除 demo、装入双模块，再删除一个模块。两轮均运行通用验证和官方客户端，最后构建 local、核验归档和包内校验和、解包并直连。直连显式关闭 `NACOS_ENABLED`、`NACOS_REQUIRED`。发布包携带 `template.json` 和存在时的 `application.json`，派生验收入口及夹具只随开发源码提供。
 
 本工程在自己的目录独立构建和交付，没有仓库根统一发布层。迁移差异和客户端切换方式见 docs/structure.md。
