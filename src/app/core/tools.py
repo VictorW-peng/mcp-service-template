@@ -2,14 +2,25 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import wraps
 import inspect
+from uuid import uuid4
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.shared.exceptions import UrlElicitationRequiredError
 from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 
 from app.core.resources import CapabilityUnavailableError
+from app.core.results.output import return_model_for
+from app.core.results.policy import ResultPolicy, ToolResultPolicy
+from app.core.results.processor import (
+    ResultProcessor,
+    bind_result_call,
+    build_result_processor,
+    current_result_call,
+)
 
 
 class PublicToolError(RuntimeError):
@@ -26,11 +37,15 @@ class ServiceMCP(FastMCP):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._strict_inputs: dict[str, _StrictInput] = {}
+        self._result_processors: dict[str, ResultProcessor] = {}
 
     def enable_strict_input(
         self, name: str, allowed: frozenset[str], string_fields: frozenset[str]
     ) -> None:
         self._strict_inputs[name] = _StrictInput(allowed, string_fields)
+
+    def enable_result_processing(self, name: str, processor: ResultProcessor) -> None:
+        self._result_processors[name] = processor
 
     def _strict_arguments_ok(self, arguments, spec: _StrictInput) -> bool:
         if arguments is None:
@@ -44,7 +59,7 @@ class ServiceMCP(FastMCP):
                 return False
         return True
 
-    async def call_tool(self, name, arguments):
+    async def _call_legacy_tool(self, name, arguments):
         spec = self._strict_inputs.get(name)
         if spec is not None and not self._strict_arguments_ok(arguments, spec):
             raise ToolError("Invalid tool arguments") from None
@@ -58,6 +73,32 @@ class ServiceMCP(FastMCP):
             if isinstance(cause, ValidationError):
                 raise ToolError("Invalid tool arguments") from None
             raise ToolError("Tool unavailable or execution failed") from None
+
+    async def call_tool(self, name, arguments):
+        processor = self._result_processors.get(name)
+        if processor is None:
+            return await self._call_legacy_tool(name, arguments)
+
+        public_request_id = uuid4().hex
+        with bind_result_call(public_request_id) as state:
+            spec = self._strict_inputs.get(name)
+            if spec is not None and not self._strict_arguments_ok(arguments, spec):
+                return ResultProcessor.error_result(processor.input_failure(), public_request_id)
+            try:
+                return await super().call_tool(name, arguments)
+            except ToolError as exc:
+                cause = exc.__cause__
+                if isinstance(cause, UrlElicitationRequiredError):
+                    raise
+                failure = processor.classify(
+                    cause if cause is not None else exc, phase=state.phase
+                )
+                return ResultProcessor.error_result(failure, public_request_id)
+            except UrlElicitationRequiredError:
+                raise
+            except Exception as exc:
+                failure = processor.classify(exc, phase=state.phase)
+                return ResultProcessor.error_result(failure, public_request_id)
 
 
 class DuplicateToolError(ValueError):
@@ -100,11 +141,49 @@ class ToolMetadata:
         )
 
 
+def _is_async_callable(fn) -> bool:
+    if inspect.iscoroutinefunction(fn):
+        return True
+    return inspect.iscoroutinefunction(getattr(fn, "__call__", None))
+
+
 class ToolRegistry:
-    def __init__(self, mcp: FastMCP, owner: str, owners: dict[str, str]) -> None:
+    def __init__(
+        self,
+        mcp: FastMCP,
+        owner: str,
+        owners: dict[str, str],
+        *,
+        results: ResultPolicy | None = None,
+    ) -> None:
         self._mcp = mcp
         self._owner = owner
         self._owners = owners
+        self._results = results if results is not None else ResultPolicy()
+
+    def _wrap_result_tool(self, fn, processor: ResultProcessor):
+        if _is_async_callable(fn):
+            @wraps(fn)
+            async def async_wrapper(*args, **kwargs):
+                state = current_result_call()
+                state.phase = "business"
+                try:
+                    return processor.process(await fn(*args, **kwargs))
+                except Exception as exc:
+                    raise processor.classify(exc, phase=state.phase) from None
+
+            return async_wrapper
+
+        @wraps(fn)
+        def sync_wrapper(*args, **kwargs):
+            state = current_result_call()
+            state.phase = "business"
+            try:
+                return processor.process(fn(*args, **kwargs))
+            except Exception as exc:
+                raise processor.classify(exc, phase=state.phase) from None
+
+        return sync_wrapper
 
     def tool(
         self,
@@ -113,6 +192,7 @@ class ToolRegistry:
         metadata: ToolMetadata | None = None,
         description: str | None = None,
         strict_input: bool = False,
+        result: ToolResultPolicy | None = None,
         **options,
     ):
         def register(fn):
@@ -132,8 +212,31 @@ class ToolRegistry:
                 raise ValueError(f"tool {public} needs a non-empty description or docstring")
             if not isinstance(strict_input, bool):
                 raise ValueError(f"tool {public} strict_input must be a boolean")
+
+            wrapped = fn
+            processor = None
+            if result is not None:
+                if not isinstance(result, ToolResultPolicy):
+                    raise ValueError(f"tool {public} result must be a ToolResultPolicy")
+                if options.get("structured_output") is not True:
+                    raise ValueError(
+                        f"tool {public} result policy requires structured_output=True"
+                    )
+                try:
+                    model = return_model_for(fn)
+                    processor = build_result_processor(
+                        tool_name=public,
+                        model=model,
+                        policy=result,
+                        application_policy=self._results,
+                        input_fields=(),
+                    )
+                except ValueError as exc:
+                    raise ValueError(f"tool {public}: {exc}") from None
+                wrapped = self._wrap_result_tool(fn, processor)
+
             self._mcp.add_tool(
-                fn,
+                wrapped,
                 name=public,
                 description=f"{text.strip()}\n\n维护模块：{self._owner}",
                 annotations=metadata.mcp_annotations(),
@@ -142,7 +245,15 @@ class ToolRegistry:
             self._owners[public] = self._owner
             if strict_input:
                 self._enable_strict_input(public)
-            return fn
+            if processor is not None:
+                tool = self._mcp._tool_manager.get_tool(public)
+                if tool is None:
+                    raise RuntimeError(f"registered tool is unavailable: {public}")
+                if tool.output_schema != processor.schema:
+                    raise ValueError(f"tool {public} outputSchema does not match its return model")
+                processor.input_fields = tuple(tool.parameters.get("properties", {}))
+                self._mcp.enable_result_processing(public, processor)
+            return wrapped
 
         return register
 

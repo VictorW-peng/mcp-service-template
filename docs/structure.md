@@ -15,7 +15,7 @@
 - 将 `modules/registry.py` 的 `MODULES` 移至 `modules/application.py`，改用 `application = BusinessApp(modules=(... ,))`。原 `Module` 改成 `ModuleDefinition`，测试从 `modules=` 迁至 `business=`。空清单用 `BusinessApp()`，只有 local 环境允许零工具。
 - 业务只从 `app.extensions` 和领域代码导入。原三参数回调改成同步的 `register_tools(tools, context)`。在 `mcp.py` 用 `@tools.tool(metadata=ToolMetadata(read_only=True))` 或显式名称注册同步、异步工具，并写明工具说明。名称默认取函数名，跨模块和同模块都要唯一。
 - `ModuleContext[T]` 提供 `module_name`、`settings` 和 `resources`。配置类型继承 `ModuleSettings`，字段从 `demo_max_items` 迁为 `max_items`，环境变量仍是 `DEMO_MAX_ITEMS`。模块名用小写蛇形，避开框架和 shared 前缀。三份标准配置同步增删变量及说明。完整键冲突会阻止装配。
-- `service.py` 仅接收明确依赖。适配层可抛出 `PublicToolError` 表达已脱敏的业务错误，禁止传入原始异常、参数或凭据。保持工具输入输出，变更契约时提升 `APP_SERVICE_VERSION`。完整示例见[派生指南](onboarding.md)。
+- `service.py` 仅接收明确依赖。未启用结果处理的工具沿用 `PublicToolError` 兼容路径；启用结果处理的工具用 `DependencyError`、`CapabilityUnavailableError` 或 `BusinessError`，见下节与[结果契约](results.md)。禁止传入原始异常、参数或凭据。保持工具输入输出，变更契约时提升 `APP_SERVICE_VERSION`。完整示例见[派生指南](onboarding.md)。
 
 ## 共享与私有资源
 
@@ -85,3 +85,15 @@ application = BusinessApp(modules=(stock,), register_shared_resources=shared)
 `MCP_SHUTDOWN_TIMEOUT_SECONDS` 是应用关闭阶段所有业务资源共享的等待预算：就绪先撤销，停止新准入并唤醒排队，再按同一绝对截止时间等待在途调用，预算耗尽时取消可取消的异步任务；退出 MCP 会话管理器后 `AppResources.close()` 仍按逆序释放，单项失败不阻断。同步线程晚结束前继续占用名额；资源的 `close()` 应通过 `await runner.finish_with(finalizer)` 在活动调用结束时延迟释放客户端，而不是阻塞整个逆序关闭流程。Linux `start.sh` 把它传给 `--timeout-graceful-shutdown`，并在 `.runtime/<project>.wait-seconds` 记录外层等待窗口；Windows 把同一预算写入启动记录并传给 worker 的 Job Object 等待逻辑。
 
 设备巡检示例位于根级 [`examples/equipment/`](../examples/equipment/README.md)，默认不注册、不进入发布包。它演示四种数据源共享同一 `EquipmentGateway` 接口、同一个 Service 与工具契约，以及严格输入、归属复核、受控查询和模拟数据环境隔离；验证入口为 `python examples/equipment/verify.py`。
+
+## 工具结果、错误与数据量控制（MCP-04）
+
+未传 `result=ToolResultPolicy(...)` 的工具保持原成功文本路径与 `PublicToolError` 兼容行为，默认 Demo 快照仍为 0.2.0。启用结果处理后，装饰器还要求 `structured_output=True`：返回类型必须是指名的 Pydantic 模型，所有公开模型（含嵌套）设置 `extra="forbid"`；`dict`、`Any` 等无受控值类型的字段在装配阶段被拒绝；`query_limits` 只能用于具名 `ListResult` 子类；`max_output_bytes` 只能收紧。`ModuleContext.results` 是有效 `ResultPolicy`，模块可用 `ModuleDefinition(..., result_max_bytes=lambda settings: ...)` 按已加载配置收紧，`ToolResultPolicy.max_output_bytes` 可再收紧；非法值或放宽都会装配失败。
+
+成功结果 `content=[]`（显式安全摘要例外），`structuredContent` 顶层是业务字段与 `result_meta`；`build_result_meta(*, sources, data_time, source_ref=None)` 从调用上下文读取服务端生成的 `request_id` 并生成 UTC `generated_at`。业务只传可信 `sources` 与 `data_time`（未知必须 null），不把事件时间当数据时间。列表模型继承 `ListResult[T]`，必须满足 `count == len(items)`、完整列表 `total == count`、部分列表原因只能是 `row_limit` / `size_limit` / `pagination` 等不变量；`PageInfo` 只声明在有安全续读处。`QueryLimits` 同一份既给 Service 也给 `ToolResultPolicy(query_limits=...)`；未显式允许 `truncate` 时不得交付不完整结果。
+
+`MCP_MAX_OUTPUT_BYTES` 默认 65536、硬上限 1048576。按最终成功 `CallToolResult` 的紧凑 UTF-8 序列化计量（含 `content`、`structuredContent`、`isError` 和实际附加 `_meta`，不含 JSON-RPC），保留业务对象里的显式 null。超限时仅对显式 truncate 的列表按原顺序保留最长完整前缀并记 `size_limit`（`total` 保留可信原值），否则 `OUTPUT_TOO_LARGE`；不能返回空集充数。可选 `summary_builder` 只接收最终公开结果深拷贝、只调用一次，仅摘要导致超限就丢弃；摘要异常走内部错误。
+
+失败是 `isError=true`、恰好一个安全文本块，不携带成功 `structuredContent`；机器可读信息在协议 `_meta["app/tool_error"]`：`code`、`execution_state`、`request_id`、`business_code`。公共码覆盖 `INVALID_ARGUMENT`、`ACCESS_DENIED`、`LIMIT_EXCEEDED`、`CONCURRENCY_EXCEEDED`、`DEPENDENCY_TIMEOUT`、`DEPENDENCY_UNAVAILABLE`、`DEPENDENCY_REJECTED`、`DEPENDENCY_INVALID_RESPONSE`、`OUTPUT_TOO_LARGE`、`BUSINESS_ERROR`、`INTERNAL_ERROR`。`DependencyError` / `CapabilityUnavailableError` 按源码和执行状态映射，业务规则用 `BusinessError`；未预期异常固定通用提示，不回显异常文本。阶段须区分严格输入、SDK 入参、业务执行和输出校验，不能仅凭 `ValidationError` 判为参数错误。
+
+`OutputPolicy.apply(result, context)` 只能收窄同一公开模型，不能改 `result_meta` 或增加字段。`OutputContext` 仅含 `tool_name`、`request_id` 与可信授权边界提供的 `scope`（`app.core.request_context.result_scope`，默认 None）；缺少可信依据时受限策略必须拒绝。日志侧对 SDK 可能带载荷的 warning/error 与非法信封错误做记录级清洗；完整规则、公共码表和设备 1.3 迁移见[工具结果、错误与数据量控制](results.md)。

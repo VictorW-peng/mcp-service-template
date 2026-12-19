@@ -1,0 +1,21 @@
+{
+  "scenario": "access_denied",
+  "tool": "alarms",
+  "arguments": {
+    "workshop_id": "W01",
+    "device_id": "A08"
+  },
+  "setup": {
+    "allowed_devices_exclude": [
+      "W01/A08"
+    ]
+  },
+  "expect": {
+    "isError": true,
+    "structuredContent": null,
+    "error_code": "ACCESS_DENIED",
+    "execution_state": "not_sent",
+    "business_code": null,
+    "gateway_calls": 0
+  }
+}

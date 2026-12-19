@@ -102,7 +102,7 @@ application = BusinessApp(modules=(order,))
 
 删除副本内的 `src/app/modules/demo/`、`tests/test_demo.py`、`tests/test_contract_snapshot.py`、`tests/contracts/demo-tools.json` 和三份标准配置里的 demo 配置及注释。加入下一节的订单配置，三份 `APP_SERVICE_VERSION` 一并提升到 `1.1.0`。增加第二个模块时将其追加到元组，移除时同步删除清单项、导入、源码、专测和配置，提升定义版本。只有 local 允许零工具。
 
-业务逻辑放入 `service.py`，输入输出和错误分别在 `schemas.py`、`errors.py` 管理。工具适配层只返回稳定错误码和安全文案。
+业务逻辑放入 `service.py`，输入输出和错误分别在 `schemas.py`、`errors.py` 管理。未启用结果处理时工具适配层沿用 `PublicToolError` 安全文案兼容路径；需要公共结果元数据、列表完整性和稳定错误 `_meta` 时，按 [结果契约](results.md) 用 `result=ToolResultPolicy(...)` 显式启用，业务用 `BusinessError` / `DependencyError` 表达分类。
 
 ---
 
@@ -265,9 +265,9 @@ python scripts/verify_nacos.py \
 
 多个模块共享客户端时，可在 `BusinessApp` 声明 `shared_settings_type`，字段使用 `SHARED_` 前缀加载；共享资源注册回调会收到 `(registry, settings)`。未声明时仍只传 `registry`，不根据回调参数个数推断。`context.execution` 与 `registry.execution` 是同一份不可变 `ExecutionPolicy`，`registry.environment` 是框架已解析的 `APP_ENV`。
 
-HTTP、异步 SDK、同步 SDK 和受控查询分别使用 `HttpClient`、`CallRunner.run_async`、`CallRunner.run_blocking`、`QueryLimits`。一次业务调用可用 `async with runner.budget():` 共享同一个截止时间，内层不能续期。新增的 11 个 `MCP_*` 公共配置及硬上限见[使用与配置指南](guide.md)。
+HTTP、异步 SDK、同步 SDK 和受控查询分别使用 `HttpClient`、`CallRunner.run_async`、`CallRunner.run_blocking`、`QueryLimits`。一次业务调用可用 `async with runner.budget():` 共享同一个截止时间，内层不能续期。新增的 `MCP_*` 公共配置（含 `MCP_MAX_OUTPUT_BYTES`）及硬上限见[使用与配置指南](guide.md)。
 
-模板根级 `examples/equipment/` 提供完整的设备巡检示例和启用步骤：它默认不注册、不入包，只有复制到自己派生工程的 `src/app/modules/` 并合并三份环境配置后才启用。示例使用 `equipment` 服务名、定义版本 `1.2`、`status` 与 `alarms` 两个只读工具；`EQUIPMENT_SOURCE` 可在 `http`、`async_sdk`、`sync_sdk`、`query` 间切换，模拟数据只允许 `APP_ENV=local`。在模板仓库运行 `.venv/bin/python examples/equipment/verify.py` 会独立验收启用、快照、构建和解包调用；详见[设备示例](../examples/equipment/README.md)。
+模板根级 `examples/equipment/` 提供完整的设备巡检示例和启用步骤：它默认不注册、不入包，只有复制到自己派生工程的 `src/app/modules/` 并合并三份环境配置后才启用。示例使用 `equipment` 服务名、定义版本 `1.3`（软件版本仍为 1.0.0）、`status` 与 `alarms` 两个只读工具；`EQUIPMENT_SOURCE` 可在 `http`、`async_sdk`、`sync_sdk`、`query` 间切换，模拟数据只允许 `APP_ENV=local`。成功结果带 `result_meta` 且 `content=[]`，`alarms` 用 `ListResult` 完整性字段，失败用 `_meta["app/tool_error"]` 公共码；从 1.2 升级的输出差异与回退见[结果契约](results.md)。在模板仓库运行 `.venv/bin/python examples/equipment/verify.py` 会独立验收启用、快照、构建和解包调用；详见[设备示例](../examples/equipment/README.md)。
 
 ## 一页速查
 

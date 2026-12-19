@@ -1,0 +1,23 @@
+{
+  "scenario": "with_data",
+  "tool": "alarms",
+  "arguments": {
+    "workshop_id": "W01",
+    "device_id": "A08"
+  },
+  "environment": {},
+  "expect": {
+    "isError": false,
+    "content": [],
+    "count": 4,
+    "total": 4,
+    "truncated": false,
+    "truncation_reason": null,
+    "first_alarm_code": "TEMP_001",
+    "source": {
+      "code": "equipment_mock",
+      "name": "设备监控模拟系统"
+    },
+    "data_time": null
+  }
+}

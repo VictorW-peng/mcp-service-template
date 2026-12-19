@@ -1,0 +1,23 @@
+{
+  "scenario": "partial",
+  "tool": "alarms",
+  "arguments": {
+    "workshop_id": "W01",
+    "device_id": "A08"
+  },
+  "environment": {
+    "EQUIPMENT_MAX_ROWS": "2"
+  },
+  "expect": {
+    "isError": false,
+    "content": [],
+    "count": 2,
+    "total": 4,
+    "truncated": true,
+    "truncation_reason": "row_limit",
+    "alarm_codes": [
+      "TEMP_001",
+      "TEMP_002"
+    ]
+  }
+}

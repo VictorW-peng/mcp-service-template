@@ -44,7 +44,11 @@ def build_mock_transport() -> httpx.MockTransport:
             rows: list[dict[str, Any]] = data.alarm_rows(workshop_id, device_id)
             return httpx.Response(
                 200,
-                json={"items": rows[:limit], "has_more": len(rows) > limit},
+                json={
+                    "items": rows[:limit],
+                    "has_more": len(rows) > limit,
+                    "total": len(rows),
+                },
             )
         return httpx.Response(404, json={"error": "not_found"})
 

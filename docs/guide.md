@@ -126,6 +126,7 @@ build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项�
 | `MCP_QUEUE_TIMEOUT_MS` | 500 | 最大排队等待（毫秒） |
 | `MCP_QUERY_MAX_ROWS` | 100 | 受控查询默认最多返回条数（1–1000） |
 | `MCP_HTTP_MAX_RESPONSE_BYTES` | 2097152 | 解压后响应字节上限（1–10485760） |
+| `MCP_MAX_OUTPUT_BYTES` | 65536 | 单次成功工具结果的 UTF-8 序列化字节上限（1–1048576） |
 | `MCP_SHUTDOWN_TIMEOUT_SECONDS` | 15 | 所有业务资源共享的关闭等待预算（秒） |
 
 严格输入用 `ToolRegistry.tool(..., strict_input=True)` 显式选择，公开 `inputSchema.additionalProperties=false`，并在 SDK 预处理前拒绝额外字段和原始非字符串字段；未选择时保持原 demo 工具的默认行为。
@@ -133,3 +134,14 @@ build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项�
 设备巡检示例的启用、配置片段、两个工具契约、四种数据源和独立验收见 [设备示例](../examples/equipment/README.md)。在模板仓库执行 `.venv/bin/python examples/equipment/verify.py`，会在临时派生副本跑四种 local 模式、快照、构建、校验和与解包后的官方客户端调用；默认 `verify.sh` 不扫描根 `examples/`，也不把示例打入包。
 
 关闭阶段先撤销就绪并禁止新准入，清空排队，在 `MCP_SHUTDOWN_TIMEOUT_SECONDS` 的共享预算内等待在途调用，超时后取消可取消的异步任务；随后退出 MCP 会话管理器、逆序释放资源。仍被线程使用的资源通过 `runner.finish_with(finalizer)` 延迟到最后一个真实调用结束后再释放，不阻塞其他资源清理。Linux 启动脚本同时传入 `--timeout-graceful-shutdown`，Windows 把同一预算记录进启动状态并传给 Job Object 等待窗口；进程归属核验保持不变。
+
+## 工具结果与公共错误（MCP-04）
+
+`app.extensions` 追加导出 11 个结果契约对象：`ResultSource`、`ResultMeta`、`build_result_meta`、`ListResult`、`PageInfo`、`TruncationReason`、`ResultPolicy`、`ToolResultPolicy`、`BusinessError`、`OutputPolicy`、`OutputContext`。工具用 `result=ToolResultPolicy(...)` 显式启用；未启用的工具保持旧文本路径，默认 Demo 快照仍是 0.2.0，设备示例定义版本升为 1.3。
+
+- 成功：`isError=false`，通常 `content=[]`，`structuredContent` 顶层是业务字段与 `result_meta`（`sources`、`data_time`、`generated_at`、`request_id`、`source_ref`）；`request_id` 每次调用新生成，与 HTTP `X-Request-ID` 无关。列表是具名 `ListResult[T]` 子类，带 `count`、`total`、`truncated`、`truncation_reason`。
+- 失败：`isError=true`，一个安全文本块，没有成功 `structuredContent`；`_meta["app/tool_error"]` 有 `code` / `execution_state` / `request_id` / `business_code`。11 个公共码、执行状态与映射见 [结果契约](results.md)。业务规则拒绝用 `BusinessError`，依赖分类用 `DependencyError` / `CapabilityUnavailableError`。
+- 限额：`MCP_MAX_OUTPUT_BYTES` 默认 65536、硬上限 1048576；`ResultPolicy` 在应用层，`ModuleContext.results` 可经 `ModuleDefinition.result_max_bytes` 收紧，`ToolResultPolicy.max_output_bytes` 再收紧，不能放宽。超限按实际成功 `CallToolResult` 的紧凑 UTF-8 JSON 计量；仅显式 `truncate` 的列表按原顺序保留最长完整前缀并标 `size_limit`，否则 `OUTPUT_TOO_LARGE`。摘要可选，只在最终公开结果上调用一次。
+- `OutputPolicy` 只能收窄公开模型；`OutputContext` 只含工具名、公开请求 ID 与可信 `scope`。日志清洗覆盖 SDK 的载荷型 warning/error，`scripts/verify_nacos.py` 只输出阶段、安全标识和校验结论。
+
+完整注册方式、字段不变量、错误表、安全说明及 1.2→1.3 迁移见 [工具结果、错误与数据量控制](results.md)。默认验证：`bash ./verify.sh`；设备独立验证：`.venv/bin/python examples/equipment/verify.py`。

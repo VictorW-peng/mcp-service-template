@@ -138,7 +138,7 @@ def _enable_example(root: Path) -> None:
     for environment in ("local", "test", "production"):
         path = root / f".env.{environment}"
         text = path.read_text(encoding="utf-8")
-        text = re.sub(r"(?m)^APP_SERVICE_VERSION=.*$", "APP_SERVICE_VERSION=1.2", text)
+        text = re.sub(r"(?m)^APP_SERVICE_VERSION=.*$", "APP_SERVICE_VERSION=1.3", text)
         path.write_text(text, encoding="utf-8")
     _run(root, sys.executable, "-I", "scripts/template.py", "check")
 
@@ -176,18 +176,24 @@ async def probe() -> None:
                 "status", {"workshop_id": "W01", "device_id": "A08"}
             )
             assert not status.isError
+            assert status.content == []
             assert status.structuredContent["status"] == "主轴温度异常"
+            assert status.structuredContent["result_meta"]["sources"][0]["code"] == "equipment_mock"
             alarms = await session.call_tool(
                 "alarms", {"workshop_id": "W01", "device_id": "A08"}
             )
             assert not alarms.isError
+            assert alarms.content == []
             assert alarms.structuredContent["count"] == 4
+            assert alarms.structuredContent["total"] == 4
             assert alarms.structuredContent["truncated"] is False
             rejected = await session.call_tool(
                 "alarms",
                 {"workshop_id": "W01", "device_id": "A08", "limit": 1},
             )
             assert rejected.isError
+            assert rejected.meta["app/tool_error"]["code"] == "INVALID_ARGUMENT"
+            assert rejected.structuredContent is None
     print("unpacked release probe passed", flush=True)
 
 

@@ -19,6 +19,7 @@ class QueryWindow(Generic[T]):
 
     items: tuple[T, ...]
     truncated: bool
+    total: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +29,7 @@ class QueryPage(Generic[T]):
     items: tuple[T, ...]
     has_more: bool
     next_cursor: str | None = None
+    total: int | None = None
 
 
 def _invalid_page() -> DependencyError:
@@ -93,12 +95,27 @@ class QueryLimits:
         collected: list[T] = []
         cursor: str | None = None
         seen: set[str] = set()
+        known_total: int | None = None
         while True:
             page = await fetch_page(cursor)
             if not isinstance(page, QueryPage):
                 raise _invalid_page()
             if not isinstance(page.has_more, bool):
                 raise _invalid_page()
+            page_total = page.total
+            if page_total is not None:
+                if isinstance(page_total, bool) or not isinstance(page_total, int):
+                    raise _invalid_page()
+                count_with_page = len(collected) + len(page.items)
+                if page_total < count_with_page:
+                    raise _invalid_page()
+                if known_total is not None and page_total != known_total:
+                    raise _invalid_page()
+                if page.has_more and page_total <= count_with_page:
+                    raise _invalid_page()
+                if not page.has_more and page_total != count_with_page:
+                    raise _invalid_page()
+                known_total = page_total
             next_cursor: str | None = None
             if page.has_more:
                 next_cursor = page.next_cursor
@@ -113,15 +130,17 @@ class QueryLimits:
             if len(collected) > self.max_rows:
                 if self.overflow_mode == "reject":
                     raise _limit_exceeded()
-                return QueryWindow(tuple(collected[: self.max_rows]), True)
+                return QueryWindow(
+                    tuple(collected[: self.max_rows]), True, total=known_total
+                )
             if len(collected) == self.max_rows:
                 if page.has_more:
                     if self.overflow_mode == "reject":
                         raise _limit_exceeded()
-                    return QueryWindow(tuple(collected), True)
-                return QueryWindow(tuple(collected), False)
+                    return QueryWindow(tuple(collected), True, total=known_total)
+                return QueryWindow(tuple(collected), False, total=known_total)
             if not page.has_more:
-                return QueryWindow(tuple(collected), False)
+                return QueryWindow(tuple(collected), False, total=known_total)
             cursor = next_cursor
 
 

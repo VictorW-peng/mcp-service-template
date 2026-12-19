@@ -15,6 +15,7 @@ Windows 原生操作使用 [windows/](windows/README.md) 中的同名 PowerShell
 - 派生工程先读 [派生与注册指南](docs/onboarding.md)，在独立副本用 scripts/template.py init 和 check 初始化与检查，保留 template.json、来源提交和锁文件。派生身份以 application.json 为准。业务开发再读 [模块与开发边界](docs/structure.md)。
 - 新增功能先明确 Tool、Schema、Service、外部客户端、限额、错误码和测试，再编写代码。保留现有工具名称和输入输出契约，破坏性变更须在 docs/ 说明迁移方式。
 - 外部业务依赖统一使用 app.extensions 的 ExecutionPolicy、CallRunner、BlockingExecutor、HttpClient、QueryLimits 与 DependencyError；业务模块不导入 core.execution 内部实现。可选设备示例只在根级 examples/equipment/ 保存，默认不注册、不进入构建白名单；独立验收入口为 examples/equipment/verify.py。
+- 工具结果处理按 [docs/results.md](docs/results.md)：用 `result=ToolResultPolicy(...)` 显式启用，公开模型 `extra="forbid"` 并包含 `result_meta`；列表用具名 `ListResult` 子类。`MCP_MAX_OUTPUT_BYTES`（默认 65536，硬上限 1048576）可由模块 `result_max_bytes` 与工具策略逐级收紧、不能放宽。失败只在协议 `_meta["app/tool_error"]` 带公共码与执行状态，不能拼接原始异常。未启用 `result` 的旧工具行为与 Demo 快照保持 0.2.0 不变；设备示例定义版本为 1.3。
 - 依赖源只在 uv.toml 配置，默认官方 PyPI。安装离线 export 后带哈希 sync；仅实际依赖变更时运行 install.sh --refresh-lock。
 - 人工使用根级 install.sh、verify.sh、build.sh [local|test|production]、start.sh local、restart.sh local、stop.sh、clean.sh。不绕过 PID 身份核验，不直接操作常驻进程或远程部署。
 - 完成前运行 verify.sh；协议变化必须用官方客户端覆盖 initialize/list/call、鉴权与错误行为。真实 Nacos 联调需要明确运行环境，单元测试使用假客户端。

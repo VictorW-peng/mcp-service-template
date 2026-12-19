@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
-from app.core.config import Settings, build_execution_policy, load_settings
+from app.core.config import Settings, build_execution_policy, build_result_policy, load_settings
 from app.core.execution.runner import ExecutionSupervisor
 from app.core.modules import BusinessApp, assemble
 from app.core.nacos.client import build_nacos_client
@@ -51,6 +51,7 @@ def create_app(
     execution = replace(
         build_execution_policy(resolved), _supervisor=supervisor
     )
+    result_policy = build_result_policy(resolved)
     mcp = ServiceMCP(
         name=resolved.app_service_name,
         instructions=f"{resolved.app_service_name} MCP tools",
@@ -63,7 +64,9 @@ def create_app(
             allowed_origins=resolved.mcp_allowed_origins,
         ),
     )
-    module_names = assemble(mcp, business, resolved.app_env, shared, execution=execution)
+    module_names = assemble(
+        mcp, business, resolved.app_env, shared, execution=execution, results=result_policy
+    )
     registry = NacosRegistry(
         settings=resolved,
         service_name=resolved.app_service_name,
@@ -110,6 +113,7 @@ def create_app(
     app.state.registry = registry
     app.state.execution_policy = execution
     app.state.execution_supervisor = supervisor
+    app.state.result_policy = result_policy
 
     @app.get("/health")
     @app.get("/health/liveness")

@@ -18,4 +18,5 @@ Python >=3.13、uv；Linux 管理进程，不能跨系统复制 .venv。Windows 
 - [文档索引](docs/README.md)。
 - [使用与配置指南](docs/guide.md)：工具、鉴权、依赖、运行与交付。
 - [模块结构与开发边界](docs/structure.md)。
+- [工具结果、错误与数据量控制](docs/results.md)。
 - [协作规则](AGENTS.md)。

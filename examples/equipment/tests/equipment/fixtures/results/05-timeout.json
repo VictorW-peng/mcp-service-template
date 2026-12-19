@@ -1,0 +1,19 @@
+{
+  "scenario": "dependency_timeout",
+  "tool": "alarms",
+  "arguments": {
+    "workshop_id": "W01",
+    "device_id": "A08"
+  },
+  "setup": {
+    "http_transport_delay_seconds": 0.2,
+    "EQUIPMENT_TIMEOUT_SECONDS": "0.05"
+  },
+  "expect": {
+    "isError": true,
+    "structuredContent": null,
+    "error_code": "DEPENDENCY_TIMEOUT",
+    "execution_state": "unknown",
+    "business_code": null
+  }
+}

@@ -5,12 +5,13 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, ValidationError, model_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 from dotenv import dotenv_values
 
 from app.core.execution.policy import ExecutionPolicy
 from app.core.identity import metrics_namespace, project_identity
+from app.core.results.policy import ResultPolicy
 
 SERVICE_ROOT = Path(__file__).resolve().parents[3]
 
@@ -86,6 +87,7 @@ class Settings(ModuleSettings):
     mcp_queue_timeout_ms: int = Field(default=500, ge=0)
     mcp_query_max_rows: int = Field(default=100, ge=1, le=1000)
     mcp_http_max_response_bytes: int = Field(default=2 * 1024 * 1024, ge=1, le=10 * 1024 * 1024)
+    mcp_max_output_bytes: int = Field(default=65536, ge=1, le=1048576)
     mcp_shutdown_timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
 
     nacos_enabled: bool = False
@@ -97,6 +99,19 @@ class Settings(ModuleSettings):
     nacos_public_port: int | None = Field(default=None, ge=1, le=65535)
     nacos_required: bool = False
     nacos_timeout_seconds: float = Field(default=5.0, gt=0)
+
+    @field_validator("mcp_max_output_bytes", mode="before")
+    @classmethod
+    def output_limit_is_a_plain_integer(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("MCP_MAX_OUTPUT_BYTES must be an integer")
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str):
+            text = value.strip()
+            if text.isdigit():
+                return int(text)
+        raise ValueError("MCP_MAX_OUTPUT_BYTES must be a losslessly parsed integer")
 
     @property
     def bearer_token_value(self) -> str | None:
@@ -151,6 +166,11 @@ def build_execution_policy(settings: "Settings") -> ExecutionPolicy:
         query_max_rows=settings.mcp_query_max_rows,
         http_max_response_bytes=settings.mcp_http_max_response_bytes,
     )
+
+
+def build_result_policy(settings: "Settings") -> ResultPolicy:
+    """Translate the validated output-size setting into the immutable result policy."""
+    return ResultPolicy(max_output_bytes=settings.mcp_max_output_bytes)
 
 
 def environment_files(environment: str) -> tuple[Path, Path]:

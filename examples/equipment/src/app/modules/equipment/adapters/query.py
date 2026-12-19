@@ -8,7 +8,7 @@ from typing import Protocol
 from app.extensions import CallRunner, DependencyError, QueryLimits, QueryPage
 
 from ..errors import invalid_response
-from ..schemas import AlarmPage, DeviceStatus
+from ..schemas import AlarmPage, DeviceStatusRecord
 from .common import classify_upstream_failure, parse_alarm_records, parse_status
 
 
@@ -37,7 +37,7 @@ class QueryEquipmentGateway:
     async def _close_now(self) -> None:
         await self._runner.aclose()
 
-    async def get_status(self, workshop_id: str, device_id: str) -> DeviceStatus:
+    async def get_status(self, workshop_id: str, device_id: str) -> DeviceStatusRecord:
         try:
             payload = await self._runner.run_blocking(
                 lambda: self._source.get_status(workshop_id, device_id)
@@ -57,8 +57,15 @@ class QueryEquipmentGateway:
         raw_cursor = payload.get("next_cursor")
         if raw_cursor is not None and not isinstance(raw_cursor, str):
             raise invalid_response("上游查询游标格式无效。")
+        raw_total = payload.get("total")
+        if raw_total is not None and (
+            isinstance(raw_total, bool) or not isinstance(raw_total, int) or raw_total < 0
+        ):
+            raise invalid_response("上游查询总数格式无效。")
         records = parse_alarm_records(payload.get("items"), workshop_id, device_id)
-        return QueryPage(items=records, has_more=has_more, next_cursor=raw_cursor)
+        return QueryPage(
+            items=records, has_more=has_more, next_cursor=raw_cursor, total=raw_total
+        )
 
     async def get_alarms(
         self, workshop_id: str, device_id: str, limit: int
@@ -79,4 +86,6 @@ class QueryEquipmentGateway:
             return self._page(payload, workshop_id, device_id)
 
         window = await limits.collect(fetch)
-        return AlarmPage(items=window.items, has_more=window.truncated)
+        return AlarmPage(
+            items=window.items, has_more=window.truncated, total=window.total
+        )
