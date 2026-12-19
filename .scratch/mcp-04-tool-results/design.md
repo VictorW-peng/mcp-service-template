@@ -1,6 +1,6 @@
 # MCP-04 工具结果、错误与数据量控制 设计
 
-规格见 [spec.md](spec.md)。讨论基线为 `fdffd0e`，交付前核对基线为 `feature/mcp-03-business-integration` @ `3dba42a`，日期为 2026-12-19。本文描述待实施的设计。规格中的 **User Stories** 以数字引用，**Implementation Decisions** 以 D01–D10 引用。Q01–Q87 对应已确认的设计讨论，T01–T54 是验收场景，均不代表已通过测试。
+规格见 [spec.md](spec.md)。讨论基线为 `fdffd0e`，交付前核对基线为 `feature/mcp-03-business-integration` @ `3dba42a`，日期为 2026-12-19。本文是已经实施的设计：实施见 `feature/mcp-04-tool-results`，评审与验收记录见 [review.md](review.md) 与 [evidence-external-client.md](evidence-external-client.md)。规格中的 **User Stories** 以数字引用，**Implementation Decisions** 以 D01–D10 引用。Q01–Q87 对应已确认的设计讨论，T01–T54 是验收场景。
 
 ## 模块与接口
 
@@ -113,7 +113,7 @@
 
 ### 错误值及执行证据
 
-内部 ToolFailure 保存公共码、审核后的文案、执行状态、同一次调用的公开 ID 及可选业务码。协议用原生失败标识和单个安全文本块。`_meta` 与成功业务字段 `result_meta` 分开。错误不携带成功 `structuredContent`。协议键 `app/tool_error` 待前置专项实测固化。
+内部 ToolFailure 保存公共码、审核后的文案、执行状态、同一次调用的公开 ID 及可选业务码。协议用原生失败标识和单个安全文本块。`_meta` 与成功业务字段 `result_meta` 分开。错误不携带成功 `structuredContent`。协议键 `app/tool_error` 已由锁定 1.30.0 服务端与 2.3.0 客户端实测，读取结果见 [外部客户端证据](evidence-external-client.md)。
 
 ```json
 {
@@ -298,10 +298,10 @@
 
 87 项设计方向已确认，没有待用户裁决的架构分歧。以下为实施验证事项。
 
-- 在前置专项中确认 `app/tool_error` 键、空 content、具名泛型、异常阶段和最终 Schema 校验路径。若配套 SDK 丢弃元数据，通用失败降级只保证安全，不能视为满足可识别错误的契约。须在固化 1.3 前复核承载方式及快照影响。
+- `app/tool_error` 键、空 content、具名泛型、异常阶段和最终 Schema 校验路径已按实现与测试核对；2.3.0 客户端读取证据见 [外部客户端证据](evidence-external-client.md)。若配套 SDK 丢弃元数据，通用失败降级只保证安全，不能视为满足可识别错误的契约。
 - 直接依赖、字段长度及独立错误预算的具体实现值应在实现时记录并补边界测试。保留现有依赖源，只有真实依赖变化才运行 `install.sh --refresh-lock`。不因专项升级官方 SDK。
 - 真实系统的公开来源名、可信分页与脱敏规则由派生工程提供。专项缺少配对环境时记录未验证范围。默认模板必须能独立验收。
-- 正式评审人、评审结论、工时均待填。当前尚未实施 MCP-04，未产生对应的协议或联合验收证据。
+- 2026-12-19 已实施 MCP-04 并完成首次 SDD 评审（见 [review.md](review.md)）；2.3.0 外部客户端的 T51–T53 协议证据见 [evidence-external-client.md](evidence-external-client.md)。Agent 实际消费、真实身份与审计未在本任务验收。正式评审轮次与结论以 review.md 为准；工时未记。
 
 ## 修订记录
 

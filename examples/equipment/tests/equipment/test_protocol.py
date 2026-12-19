@@ -10,6 +10,15 @@ from app.core.tool_contract import contract_snapshot
 
 SOURCES = ("http", "async_sdk", "sync_sdk", "query")
 SNAPSHOT = Path(__file__).resolve().parents[1] / "contracts" / "equipment-tools.json"
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def build_settings():
+    return Settings(
+        _env_file=ROOT / ".env.local",
+        security_bearer_token="protocol-test-token",
+        nacos_enabled=False,
+    )
 
 
 def build_app(monkeypatch, source="http", **environment):
@@ -17,9 +26,10 @@ def build_app(monkeypatch, source="http", **environment):
     monkeypatch.setenv("EQUIPMENT_HTTP_MOCK_ENABLED", "true" if source == "http" else "false")
     for key, value in environment.items():
         monkeypatch.setenv(key, value)
-    return create_app(
-        Settings(security_bearer_token="protocol-test-token", nacos_enabled=False)
-    )
+    settings = build_settings()
+    app = create_app(settings)
+    app.state.settings = settings
+    return app
 
 
 def error_detail(result):
@@ -165,10 +175,11 @@ async def test_unknown_scope_is_a_safe_access_denied_error(mcp_client, monkeypat
 async def test_all_sources_have_one_contract_and_the_same_sample_results(
     source, mcp_client, monkeypatch,
 ):
-    async with mcp_client(build_app(monkeypatch, source)) as session:
+    app = build_app(monkeypatch, source)
+    async with mcp_client(app) as session:
         tools = (await session.list_tools()).tools
         expected = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
-        assert contract_snapshot(tools, "1.3") == expected
+        assert contract_snapshot(tools, app.state.settings.app_service_version) == expected
         status = await session.call_tool("status", {"workshop_id": "W01", "device_id": "A08"})
         alarms = await session.call_tool("alarms", {"workshop_id": "W01", "device_id": "A08"})
         assert status.structuredContent["status"] == "主轴温度异常"
@@ -178,6 +189,18 @@ async def test_all_sources_have_one_contract_and_the_same_sample_results(
         assert status.structuredContent["result_meta"]["sources"] == [
             {"code": "equipment_mock", "name": "设备监控模拟系统"}
         ]
+
+
+def test_snapshot_version_matches_assembled_settings_and_all_environment_files(monkeypatch):
+    from app.core.environment import standard_files
+
+    app = build_app(monkeypatch)
+    expected = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+    assert app.state.settings.app_service_version == expected["definition_version"] == "1.3"
+    assert app.state.settings.app_service_name == "equipment"
+    for file in standard_files(ROOT):
+        assert file.values["APP_SERVICE_VERSION"] == expected["definition_version"]
+        assert file.values["APP_SERVICE_NAME"] == "equipment"
 
 
 @pytest.mark.asyncio

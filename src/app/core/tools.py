@@ -182,6 +182,8 @@ class ToolRegistry:
                     result = processor.process(value)
                     state.phase = "delivery"
                     return result
+                except UrlElicitationRequiredError:
+                    raise
                 except Exception as exc:
                     raise processor.classify(exc, phase=state.phase) from None
 
@@ -197,6 +199,8 @@ class ToolRegistry:
                 result = processor.process(value)
                 state.phase = "delivery"
                 return result
+            except UrlElicitationRequiredError:
+                raise
             except Exception as exc:
                 raise processor.classify(exc, phase=state.phase) from None
 

@@ -149,7 +149,7 @@ async def alarms(workshop_id: str) -> AlarmResult:
 3. 回退时把调用方与独立端点恢复到配套 1.2 制品和旧绑定，保留 1.3 历史；无数据库迁移。
 4. 运行 `.venv/bin/python examples/equipment/verify.py`，验证派生初始化、1.3 快照、四种数据源、构建解包与官方客户端直连。
 
-独立客户端 2.3.0 的协商/读取专项需要显式指定客户端环境；没有该环境时状态保持“待验证”，不能把锁定 SDK 1.30.0 的协议测试当作联合验收。Agent 错误消费、真实身份与审计由后续任务验证。
+外部客户端 2.3.0 专项已用显式指定的 `--external-client-python` 解释器实测 T51–T53（协商协议 2025-11-25、列举、空文本、读取 status/列表、完整错误元数据、元数据缺失/未知码/非法状态/缺失成功数据的降级、依赖超时与客户端先超时）；原始证据在开发仓库 `.scratch/mcp-04-tool-results/evidence-external-client.json`。未指定该选项时不会查找兄弟仓库或运行专项；Agent 真实模型消费、真实身份与审计仍由后续任务验证。
 
 ## 验证入口
 
@@ -158,6 +158,8 @@ bash ./verify.sh
 .venv/bin/python scripts/contract_snapshot.py                 # 默认 demo 0.2.0 快照不变
 .venv/bin/python scripts/verify_derivation.py
 .venv/bin/python examples/equipment/verify.py                 # 设备 1.3 派生验收
+.venv/bin/python examples/equipment/verify.py \
+  --external-client-python ../agent-service-template/backend/.venv/bin/python
 ```
 
 `tests/test_result_*.py` 覆盖严格模型、限额、错误映射、输出策略、字节裁剪、摘要和官方客户端协议往返；设备专测在 `examples/equipment/tests/equipment/`。

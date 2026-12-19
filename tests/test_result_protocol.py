@@ -1,6 +1,8 @@
 import asyncio
 
 import pytest
+from mcp.shared.exceptions import McpError, UrlElicitationRequiredError
+from mcp.types import URL_ELICITATION_REQUIRED, ElicitRequestURLParams
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.application import create_app
@@ -227,3 +229,44 @@ async def test_result_tool_cancellation_propagates_and_cleans_the_call_context()
     with pytest.raises(asyncio.CancelledError):
         await app.state.mcp.call_tool("cancelled", {"value": "x"})
     assert request_context.public_request_id.get() is None
+
+
+@pytest.mark.asyncio
+async def test_url_elicitation_required_error_remains_native_protocol_error(mcp_client):
+    calls = []
+    elicitation = ElicitRequestURLParams(
+        message="需要完成授权",
+        url="https://example.test/authorize",
+        elicitationId="auth-001",
+    )
+
+    def register(tools, context):
+        def make(name: str, result_enabled: bool) -> None:
+            async def handler(value: str) -> Answer:
+                calls.append(name)
+                raise UrlElicitationRequiredError([elicitation])
+
+            handler.__name__ = name
+            handler.__doc__ = "Raise a native URL elicitation protocol error."
+            handler.__annotations__["return"] = Answer
+            options = {"structured_output": True, "strict_input": True}
+            if result_enabled:
+                options["result"] = ToolResultPolicy()
+            tools.tool(
+                name=name, metadata=ToolMetadata(read_only=True), **options
+            )(handler)
+
+        make("elicits_result", True)
+        make("elicits_legacy", False)
+
+    app = create_app(
+        Settings(security_bearer_token="protocol-test-token", nacos_enabled=False),
+        business=BusinessApp((ModuleDefinition("elicit", register),)),
+    )
+    async with mcp_client(app) as session:
+        for name in ("elicits_result", "elicits_legacy"):
+            with pytest.raises(McpError) as failure:
+                await session.call_tool(name, {"value": "x"})
+            assert failure.value.error.code == URL_ELICITATION_REQUIRED == -32042
+            assert failure.value.error.data["elicitations"][0]["elicitationId"] == "auth-001"
+    assert calls == ["elicits_result", "elicits_legacy"]
