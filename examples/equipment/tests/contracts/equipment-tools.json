@@ -1,0 +1,167 @@
+{
+  "definition_version": "1.2",
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "用途：查询指定设备当前可公开的告警，供模型按需向用户解释。\n对象：W01/A08、W01/B09 的告警；只读，仅返回 alarm_code、level、message、occurred_at。\n边界：仅接受 workshop_id 与 device_id，不接受地址、SQL、分页或限额参数；范围外返回 QUERY_SCOPE_DENIED。\n单位与限额：count 单位为条且等于 items 长度，truncated 表示还有未交付记录；最多返回 100 条，超出时截断。单次调用总预算 10 秒。\n\n维护模块：equipment",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "description": "设备编号，只能是 A08 或 B09。",
+            "minLength": 1,
+            "title": "Device Id",
+            "type": "string"
+          },
+          "workshop_id": {
+            "description": "车间编号，只能是 W01。",
+            "minLength": 1,
+            "title": "Workshop Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "workshop_id"
+        ],
+        "title": "alarmsArguments",
+        "type": "object"
+      },
+      "name": "alarms",
+      "outputSchema": {
+        "$defs": {
+          "Alarm": {
+            "additionalProperties": false,
+            "properties": {
+              "alarm_code": {
+                "description": "告警编码。",
+                "minLength": 1,
+                "title": "Alarm Code",
+                "type": "string"
+              },
+              "level": {
+                "description": "告警级别。",
+                "minLength": 1,
+                "title": "Level",
+                "type": "string"
+              },
+              "message": {
+                "description": "可公开的告警说明。",
+                "minLength": 1,
+                "title": "Message",
+                "type": "string"
+              },
+              "occurred_at": {
+                "description": "告警实际发生时间，ISO 8601 且带时区。",
+                "format": "date-time",
+                "title": "Occurred At",
+                "type": "string"
+              }
+            },
+            "required": [
+              "alarm_code",
+              "level",
+              "message",
+              "occurred_at"
+            ],
+            "title": "Alarm",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "count": {
+            "description": "本次实际返回的告警数，单位条，等于 items 的长度。",
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "description": "本次实际返回的告警，按发生时间倒序、唯一键升序排列。",
+            "items": {
+              "$ref": "#/$defs/Alarm"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "description": "是否还有未交付的告警；true 表示结果被截断。",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "count",
+          "items",
+          "truncated"
+        ],
+        "title": "AlarmResult",
+        "type": "object"
+      },
+      "title": "查询设备告警"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "用途：查询指定设备的当前运行状态，供 Agent 业务代码在对话前预查。\n对象：W01/A08、W01/B09 的设备状态；只读，不修改设备。\n边界：仅接受 workshop_id 与 device_id，范围外返回 QUERY_SCOPE_DENIED；上游异常只返回稳定错误标识。\n单位与限额：status 为非空文本；单次调用总预算 10 秒。\n\n维护模块：equipment",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "description": "设备编号，只能是 A08 或 B09。",
+            "minLength": 1,
+            "title": "Device Id",
+            "type": "string"
+          },
+          "workshop_id": {
+            "description": "车间编号，只能是 W01。",
+            "minLength": 1,
+            "title": "Workshop Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "workshop_id"
+        ],
+        "title": "statusArguments",
+        "type": "object"
+      },
+      "name": "status",
+      "outputSchema": {
+        "properties": {
+          "device_id": {
+            "description": "设备编号。",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "status": {
+            "description": "设备当前状态的非空文本。",
+            "title": "Status",
+            "type": "string"
+          },
+          "workshop_id": {
+            "description": "设备所属车间编号。",
+            "title": "Workshop Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "status",
+          "workshop_id"
+        ],
+        "title": "DeviceStatus",
+        "type": "object"
+      },
+      "title": "查询设备状态"
+    }
+  ]
+}

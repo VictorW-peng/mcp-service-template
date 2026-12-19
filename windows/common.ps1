@@ -135,25 +135,45 @@ function Get-OwnedProcess($State) {
 function Assert-Stopped {
     if (Test-Path -LiteralPath $script:StatePath) { throw 'Windows process record exists; run windows/stop.ps1 first.' }
     # Linux and legacy Windows entrypoints have separate records. Do not mutate their state.
-    foreach ($name in @('mcp-service-template.pid')) {
-        if (Test-Path -LiteralPath (Join-Path $script:Root ".runtime/$name")) {
-            throw 'A Linux or legacy service record exists; stop it using its original entrypoint first.'
+    $records = @('.runtime/*.pid', '.runtime/*.pid.next', '.runtime/windows/service.next.json') |
+        ForEach-Object { Join-Path $script:Root $_ }
+    if ($records | Where-Object { Test-Path -Path $_ -PathType Leaf }) {
+        throw 'A Linux or legacy service record exists; stop it using its original entrypoint first.'
+    }
+}
+
+function Get-ShutdownBudgets($State) {
+    $seconds = 15.0
+    if ($null -ne $State -and $State.PSObject.Properties.Name -contains 'shutdownSeconds') {
+        $raw = [string]$State.shutdownSeconds
+        try {
+            $seconds = [double]::Parse($raw, [Globalization.CultureInfo]::InvariantCulture)
+        } catch { throw 'Invalid shutdown budget in process record; no process was changed.' }
+        if ([double]::IsNaN($seconds) -or [double]::IsInfinity($seconds) -or $seconds -le 0) {
+            throw 'Invalid shutdown budget in process record; no process was changed.'
         }
     }
+    $grace = [int][Math]::Ceiling($seconds)
+    # ASGI drain allowance + shared business shutdown budget + exit margin.
+    $innerMs = [int][Math]::Ceiling(($grace + $seconds + 5) * 1000)
+    # Also cover bounded termination, reaping and polling by the controller.
+    $outerSeconds = [int][Math]::Ceiling($grace + $seconds + 15)
+    return @{ GraceSeconds = $grace; InnerWaitMs = $innerMs; OuterWaitSeconds = $outerSeconds }
 }
 
 function Stop-OwnedService {
     $state = Read-State
     if (-not $state) { Write-Output 'Windows service is stopped.'; return }
+    $budgets = Get-ShutdownBudgets $state
     $process = Get-OwnedProcess $state
     if ($process) {
         Write-Utf8 (Join-Path $script:Runtime ($state.token + '.stop')) 'stop'
-        $deadline = [DateTime]::UtcNow.AddSeconds(25)
+        $deadline = [DateTime]::UtcNow.AddSeconds($budgets.OuterWaitSeconds)
         do {
             Start-Sleep -Milliseconds 200
             $process = Get-OwnedProcess $state
         } while ($process -and [DateTime]::UtcNow -lt $deadline)
-        if ($process) { throw 'Stop timed out; identity record and logs retained. No unrelated process was terminated.' }
+        if ($process) { throw "Stop timed out after $($budgets.OuterWaitSeconds) seconds; identity record and logs retained. No unrelated process was terminated." }
     }
     Remove-Item -LiteralPath $script:StatePath -Force
     foreach ($suffix in @('.stop', '.json')) {
@@ -163,9 +183,12 @@ function Stop-OwnedService {
     Write-Output 'Windows service stopped; logs retained.'
 }
 
-function Start-OwnedService([string]$File, [string[]]$Arguments, [string]$ListenHost, [int]$Port, [string]$HealthPath = '', [string]$Environment = 'local') {
+function Start-OwnedService([string]$File, [string[]]$Arguments, [string]$ListenHost, [int]$Port, [string]$HealthPath = '', [string]$Environment = 'local', [string]$ProjectName = '', [double]$ShutdownSeconds = 15) {
     $state = Read-State
     if ($state) {
+        if ($state.PSObject.Properties.Name -contains 'projectName' -and $state.projectName -cne $ProjectName) {
+            throw 'Project name changed. Stop the previous service with its original record first.'
+        }
         if (Get-OwnedProcess $state) {
             $activeEnvironment = 'local'
             if ($state.PSObject.Properties.Name -contains 'environment') { $activeEnvironment = $state.environment }
@@ -176,6 +199,7 @@ function Start-OwnedService([string]$File, [string[]]$Arguments, [string]$Listen
     }
     Assert-Stopped
     if ($Port -lt 1 -or $Port -gt 65535) { throw 'Invalid listening port.' }
+    if ([double]::IsNaN($ShutdownSeconds) -or [double]::IsInfinity($ShutdownSeconds) -or $ShutdownSeconds -le 0) { throw 'Invalid shutdown budget.' }
     if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) { throw 'Configured port is occupied; no process was changed.' }
     $token = [Guid]::NewGuid().ToString('N')
     $specPath = Join-Path $script:Runtime ($token + '.json')
@@ -189,8 +213,8 @@ function Start-OwnedService([string]$File, [string[]]$Arguments, [string]$Listen
     $process = Get-CimInstance Win32_Process -Filter "ProcessId = $($child.Id)"
     if (-not $process) { throw 'Windows worker exited; inspect .runtime/windows/worker.log.' }
     $pendingState = Join-Path $script:Runtime 'service.next.json'
-    Write-Utf8 $pendingState (@{ root = $script:Root; processId = $child.Id; token = $token; environment = $Environment;
-        created = $process.CreationDate.ToUniversalTime().Ticks.ToString(); executable = $process.ExecutablePath } | ConvertTo-Json)
+    Write-Utf8 $pendingState (@{ root = $script:Root; projectName = $ProjectName; processId = $child.Id; token = $token; environment = $Environment;
+        shutdownSeconds = $ShutdownSeconds; created = $process.CreationDate.ToUniversalTime().Ticks.ToString(); executable = $process.ExecutablePath } | ConvertTo-Json)
     [IO.File]::Move($pendingState, $script:StatePath)
     $targetHost = $ListenHost
     if ($targetHost -in @('0.0.0.0', '::')) { $targetHost = '127.0.0.1' }

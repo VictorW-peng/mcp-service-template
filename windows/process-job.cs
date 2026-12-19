@@ -77,7 +77,7 @@ public sealed class TemplateProcessJob : IDisposable
         if (!QueryInformationJobObject(job, 1, ref info, (uint)Marshal.SizeOf(info), IntPtr.Zero)) throw Error();
         return info.active > 0;
     }
-    public void Stop() {
+    public void Stop(int waitMs = 4000) {
         // Best effort CTRL_BREAK to this launch's own console/process group, then bounded cleanup.
         FreeConsole();
         if (AttachConsole(processId)) {
@@ -86,7 +86,8 @@ public sealed class TemplateProcessJob : IDisposable
             System.Threading.Thread.Sleep(100);
             FreeConsole();
         }
-        for (int i=0; i<40 && IsRunning(); i++) System.Threading.Thread.Sleep(100);
+        if (waitMs < 0) waitMs = 0;
+        for (int i=0; i<waitMs && IsRunning(); i+=100) System.Threading.Thread.Sleep(100);
         if (IsRunning() && !TerminateJobObject(job, 1)) throw Error();
         for (int i=0; i<30 && IsRunning(); i++) System.Threading.Thread.Sleep(100);
         if (IsRunning()) throw new InvalidOperationException("Owned job did not stop");

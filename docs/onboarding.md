@@ -8,6 +8,8 @@
 
 ## 0. 先决条件
 
+离线初始化只需 Python 3.13。完成第 5 节的直连验证需要 uv 和锁定依赖。下表的注册中心、网络和账号只用于第 6 节起的可选联调。
+
 | 项 | 要求 | 自检 |
 | --- | --- | --- |
 | Python | 3.13 | `python3.13 -V` |
@@ -26,13 +28,14 @@
 ## 1. 复制工程
 
 ```bash
+source_commit=$(git -C /path/to/mcp-service-template rev-parse HEAD)
 rsync -a \
   --exclude .git --exclude .venv --exclude .venv-windows \
   --exclude .runtime --exclude dist --exclude .scratch \
-  --exclude '*.local' \
+  --exclude .env --exclude .env.private --exclude '.env.*.local' --exclude .pytest_cache --exclude .ruff_cache --exclude __pycache__ --exclude wheels \
   /path/to/mcp-service-template/ /path/to/my-service/
 cd /path/to/my-service
-git rev-parse HEAD    # 记下来源提交，写进 README
+printf '\n来源模板提交 `%s`\n' "$source_commit" >> README.md
 ```
 
 不复制的原因：`.venv` 跨机器不可复用；`.runtime` 是进程状态；`.scratch` 是本地笔记；`.env.<env>.local` 是别人的真实凭据。
@@ -41,87 +44,80 @@ git rev-parse HEAD    # 记下来源提交，写进 README
 
 ---
 
-## 2. 改身份（5 处）
-
-| # | 位置 | 改什么 |
-| --- | --- | --- |
-| 1 | `pyproject.toml` | `name`、`version`、`description`；决定构建产物名 |
-| 2 | `.env.local` / `.env.test` / `.env.production` | `APP_SERVICE_NAME`、`APP_SERVICE_VERSION`、`OBSERVABILITY_METRICS_NAMESPACE` |
-| 3 | `src/app/core/config.py` | 同名字段的默认值，保持与 env 一致 |
-| 4 | `scripts/common.sh` | `PID_FILE`、`PROCESS_LOG_FILE` 里的 `mcp-service-template` |
-| 5 | `windows/common.ps1` | `Assert-Stopped` 里同一份 PID 记录名 |
-
-`APP_SERVICE_NAME` 就是 Nacos 中的服务名；改名等于一条新服务，旧名不会自动下线。
-
-**验收点**：
+## 2. 在独立副本初始化
 
 ```bash
-grep -rn "mcp-service-template" . --exclude-dir=.git --exclude-dir=.venv --exclude-dir=.runtime
+python3.13 scripts/template.py init order-mcp 1.0.0
+python3.13 scripts/template.py check
 ```
 
-只应剩 README / docs 里的历史引用。
+`template.json` 保存模板名和版本，`application.json` 保存新工程名、软件版本和来源模板快照。保留 README 中的完整来源提交。初始化一次写入三份标准配置的服务名、定义版本和指标前缀，保留其他配置及示例。重复执行会拒绝覆盖。检查失败时先处理冲突，原有进程须通过原工程的停止入口核验后停止。
 
----
+| 标识 | 初始化结果 | 后续变更 |
+| --- | --- | --- |
+| 工程身份 | `order-mcp`、`1.0.0` | 在应用清单维护，决定制品名和 Linux PID、日志文件名。Windows 的 `.runtime/windows/service.json` 记录工程名 |
+| 服务名 | `APP_SERVICE_NAME=order-mcp` | 可按部署覆盖，供 FastMCP、健康检查和注册使用 |
+| 定义版本 | `APP_SERVICE_VERSION=1.0.0` | 增删工具或改契约时提升，允许与软件版本独立变化 |
+| 指标前缀 | `OBSERVABILITY_METRICS_NAMESPACE=order_mcp` | 可按部署覆盖 |
+
+保留 `pyproject.toml` 和 `uv.lock`。未初始化模板从 Python 项目元数据取得身份。已存在但损坏的清单会阻止启动和构建。改工程名之前先停服，变更部署服务名不会改变进程归属。
 
 ## 3. 用业务模块替换 demo
 
-```bash
-cp -r src/app/modules/demo src/app/modules/order
-```
-
-四个文件的职责：
-
-| 文件 | 写什么 |
-| --- | --- |
-| `schemas.py` | pydantic 输入/输出模型，字段带 `description`、`ge/le`、`min_length` |
-| `service.py` | 纯业务逻辑，不碰 MCP、不碰 HTTP |
-| `errors.py` | 稳定错误码枚举 + 只暴露安全文案的异常 |
-| `mcp.py` | `@mcp.tool(name=...)` 适配层，把异常翻译成 `CODE: 中文说明` |
-
-`mcp.py` 里的 `_call()` 是错误翻译模板，保留它：`ValidationError` 转 `INVALID_REQUEST`，业务异常转各自的码，其余转 `INTERNAL_ERROR`，都不把堆栈暴露给调用方。
-
-### 接线：`src/app/core/application.py` 三处
+在 `src/app/modules/order/mcp.py` 声明工具和配置。工具公开名在整个服务内唯一。
 
 ```python
-from app.modules.order.mcp import register_tools as register_order_tools
-from app.modules.order.service import OrderService
+from pydantic import Field
+from app.extensions import ModuleContext, ModuleSettings, ToolMetadata, ToolRegistry
 
-# create_app() 内，FastMCP 构造之后
-register_order_tools(mcp, OrderService(resolved.order_max_items))
-modules = ["order"]
+
+class OrderSettings(ModuleSettings):
+    max_items: int = Field(default=50, ge=1, le=1000)
+
+
+def register_tools(tools: ToolRegistry, context: ModuleContext[OrderSettings]):
+    @tools.tool(metadata=ToolMetadata(read_only=True))
+    def order_limit() -> int:
+        """查询单次订单处理上限。"""
+        return context.settings.max_items
 ```
 
-### 删 demo：四件事，少一件测试就红
+在 `src/app/modules/order/module.py` 声明模块。
 
-1. `rm -rf src/app/modules/demo`
-2. 删掉 `application.py` 的两行 import 和一行调用，`modules` 改成你的
-3. 删掉 `core/config.py` 里的 `demo_max_items` 字段
-4. 删掉三份 `.env.*` 里的 `DEMO_MAX_ITEMS` 那一行**连同它上面那行中文注释**
+```python
+from app.extensions import ModuleDefinition
+from .mcp import OrderSettings, register_tools
 
-第 3、4 步由 `tests/test_config.py::test_environment_templates_cover_all_settings` 强制：它要求「env 变量集合 == Settings 字段集合」，且每个变量上一行必须是注释。
+module = ModuleDefinition("order", register_tools, settings_type=OrderSettings)
+```
 
-**验收点**：`bash ./verify.sh` 全绿。
+替换 `src/app/modules/application.py` 中的导入和清单。
+
+```python
+from app.extensions import BusinessApp
+from .order.module import module as order
+
+application = BusinessApp(modules=(order,))
+```
+
+删除副本内的 `src/app/modules/demo/`、`tests/test_demo.py`、`tests/test_contract_snapshot.py`、`tests/contracts/demo-tools.json` 和三份标准配置里的 demo 配置及注释。加入下一节的订单配置，三份 `APP_SERVICE_VERSION` 一并提升到 `1.1.0`。增加第二个模块时将其追加到元组，移除时同步删除清单项、导入、源码、专测和配置，提升定义版本。只有 local 允许零工具。
+
+业务逻辑放入 `service.py`，输入输出和错误分别在 `schemas.py`、`errors.py` 管理。工具适配层只返回稳定错误码和安全文案。
 
 ---
 
-## 4. 增加配置项（按需）
+## 4. 业务配置和共享资源
 
-`core/config.py` 加一个扁平字段：
-
-```python
-order_max_items: int = Field(default=50, ge=1, le=1000)
-```
-
-三份 `.env.*` 各加两行：
+三份标准配置均需与核心字段和所有已注册模块的字段对应。变量名使用字段名的大写形式，按模块加前缀。
 
 ```ini
-# 单次查询允许返回的最大条目数，单位个，默认 50。
+# 每次允许处理的订单上限，单位条，默认 50，非敏感。
 ORDER_MAX_ITEMS=50
 ```
 
-命名规则：`前缀_分组_字段`，全大写，字段名小写即变量名；**不用双下划线**。沿用 `APP_`、`SERVER_`、`MCP_`、`SECURITY_`、`OBSERVABILITY_`、`NACOS_`，业务自己的另起前缀。
+加载顺序从高到低为进程环境、`.env.<环境>.local`、`.env.<环境>`、字段默认值。真实凭据只放在前两者。无需配置字段时使用 `ModuleDefinition("order", register_tools)`。
 
-需要模块开关时，加 `order_enabled: bool = True`，在 `create_app()` 里包一层 `if resolved.order_enabled:`。
+在共享登记回调中提供客户端工厂，模块声明依赖后用 `context.resources.provider("shared.orders")` 获取延迟取用函数。启动、关闭和就绪检查由应用统一处理，参见[开发边界](structure.md)。
 
 ---
 
@@ -130,7 +126,7 @@ ORDER_MAX_ITEMS=50
 ```bash
 bash ./install.sh
 bash ./verify.sh
-APP_ENV=local bash ./start.sh local
+NACOS_ENABLED=false NACOS_REQUIRED=false bash ./start.sh local
 curl -s http://127.0.0.1:18082/health/readiness
 ```
 
@@ -141,7 +137,7 @@ curl -s http://127.0.0.1:18082/health/readiness
 macOS 上 `start.sh` 会拒绝执行（依赖 Linux 的 `/proc`），改用：
 
 ```bash
-APP_ENV=local PYTHONPATH=src .venv/bin/python -m uvicorn app.main:app \
+APP_ENV=local NACOS_ENABLED=false NACOS_REQUIRED=false PYTHONPATH=src .venv/bin/python -m uvicorn app.main:app \
   --app-dir src --host 127.0.0.1 --port 18082
 ```
 
@@ -189,16 +185,18 @@ MCP_ALLOWED_HOSTS='["127.0.0.1:*","localhost:*","10.0.0.20:*"]'
 | 你改了什么 | 是否升版本 |
 | --- | --- |
 | 函数体、日志、性能 | 否 |
-| 工具描述文字 | 否（契约比较不看描述） |
-| 工具名 | 是 |
-| 参数名、类型、必填性 | 是 |
-| 增删工具 | 是 |
+| 工具级说明文字 | 否（契约比较不看工具 description） |
+| 工具名、增删工具 | 是 |
+| 参数名、类型、必填性、嵌套字段、枚举、约束、默认值、字段级说明 | 是 |
+| 输出结构、annotations、字段单位 | 是（用 `scripts/contract_snapshot.py` 审阅） |
 
 - 同版本 + 同契约：重启幂等，只重新注册端点。
 - 同版本 + 不同契约：启动被拒，日志与 readiness 给出 `nacos-conflict`，提示升版本。
 - 新版本：正常发布，旧版本保留，调用方可按版本回退。
 
-派生工程第一版建议直接 `1.0.0`。
+运行 `python scripts/contract_snapshot.py` 可把当前 `tools/list` 与 `tests/contracts/demo-tools.json` 比较，有差异时退出非零；审阅后用 `--write` 显式更新快照。
+
+本例替换工具后使用定义版本 `1.1.0`，软件版本仍为 `1.0.0`。
 
 ---
 
@@ -226,8 +224,8 @@ APP_ENV=test bash ./start.sh test
 
 ```bash
 python scripts/verify_nacos.py \
-  --env test --version 1.0.0 \
-  --tool order_query --args '{"page":1}' --expect '...'
+  --env test --version 1.1.0 \
+  --tool order_limit --args '{}' --expect '50'
 ```
 
 它依次做：按精确版本发现 → 连接端点 → `tools/list` → `tools/call`。
@@ -263,10 +261,18 @@ python scripts/verify_nacos.py \
 
 ---
 
+## 11. 业务执行控制与可选示例
+
+多个模块共享客户端时，可在 `BusinessApp` 声明 `shared_settings_type`，字段使用 `SHARED_` 前缀加载；共享资源注册回调会收到 `(registry, settings)`。未声明时仍只传 `registry`，不根据回调参数个数推断。`context.execution` 与 `registry.execution` 是同一份不可变 `ExecutionPolicy`，`registry.environment` 是框架已解析的 `APP_ENV`。
+
+HTTP、异步 SDK、同步 SDK 和受控查询分别使用 `HttpClient`、`CallRunner.run_async`、`CallRunner.run_blocking`、`QueryLimits`。一次业务调用可用 `async with runner.budget():` 共享同一个截止时间，内层不能续期。新增的 11 个 `MCP_*` 公共配置及硬上限见[使用与配置指南](guide.md)。
+
+模板根级 `examples/equipment/` 提供完整的设备巡检示例和启用步骤：它默认不注册、不入包，只有复制到自己派生工程的 `src/app/modules/` 并合并三份环境配置后才启用。示例使用 `equipment` 服务名、定义版本 `1.2`、`status` 与 `alarms` 两个只读工具；`EQUIPMENT_SOURCE` 可在 `http`、`async_sdk`、`sync_sdk`、`query` 间切换，模拟数据只允许 `APP_ENV=local`。在模板仓库运行 `.venv/bin/python examples/equipment/verify.py` 会独立验收启用、快照、构建和解包调用；详见[设备示例](../examples/equipment/README.md)。
+
 ## 一页速查
 
 ```text
-复制 → 改 5 处身份 → 换模块 → 删 demo 四件事 → 加配置（可选）
+记录提交并复制 → init 和 check → 替换模块、专测和配置 → 提升定义版本
      → verify.sh 绿 → 配 .env.test.local → 升版本 → start.sh test
      → readiness 里 nacos=ready → verify_nacos.py 退出码 0
 ```

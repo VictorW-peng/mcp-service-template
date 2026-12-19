@@ -83,12 +83,15 @@ function Invoke-ProjectAction([string]$Action, [string]$Environment, [switch]$Ch
             if ($Environment -notin @('local', 'test')) { throw 'Production is managed by the external delivery process.' }
             if (-not (Test-Path -LiteralPath (Join-Path $script:Root ".env.$Environment"))) { throw 'Required canonical environment configuration is missing.' }
             $env:APP_ENV = $Environment
-            $loader = 'from app.core.config import load_settings; s=load_settings(); print(s.server_host); print(s.server_port)'
+            $loader = 'from app.core.config import load_settings; s=load_settings(); print(s.server_host); print(s.server_port); print(s.mcp_shutdown_timeout_seconds)'
             $details = (Invoke-Tool $script:Python @('-c', $loader) -Capture) -split "\r?\n"
-            if (@($details).Count -ne 2) { throw 'Application configuration validation failed.' }
+            if (@($details).Count -ne 3) { throw 'Application configuration validation failed.' }
             $listenHost = [string]$details[0]; $port = [int]$details[1]
-            $argsList = @('-m', 'uvicorn', 'app.main:app', '--app-dir', (Join-Path $script:Root 'src'), '--host', $listenHost, '--port', [string]$port)
-            Start-OwnedService $script:Python $argsList $listenHost $port '/health' -Environment $Environment
+            $shutdownSeconds = [double]::Parse([string]$details[2], [Globalization.CultureInfo]::InvariantCulture)
+            $graceSeconds = [int][Math]::Ceiling($shutdownSeconds)
+            $argsList = @('-m', 'uvicorn', 'app.main:app', '--app-dir', (Join-Path $script:Root 'src'), '--host', $listenHost, '--port', [string]$port, '--timeout-graceful-shutdown', [string]$graceSeconds)
+            $projectName = Invoke-Tool $script:Python @('-I', 'scripts/template.py', 'project-name') -Capture
+            Start-OwnedService $script:Python $argsList $listenHost $port '/health' -Environment $Environment -ProjectName $projectName -ShutdownSeconds $shutdownSeconds
         }
         default { throw 'Unsupported action.' }
     }

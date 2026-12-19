@@ -5,10 +5,16 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, ValidationError, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
+from dotenv import dotenv_values
+
+from app.core.execution.policy import ExecutionPolicy
+from app.core.identity import metrics_namespace, project_identity
 
 SERVICE_ROOT = Path(__file__).resolve().parents[3]
+
+PROJECT = project_identity(SERVICE_ROOT)
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -35,7 +41,7 @@ def nacos_problems(settings: "Settings") -> list[str]:
     return problems
 
 
-class Settings(BaseSettings):
+class ModuleSettings(BaseSettings):
     """Every setting is one environment variable with the same name in upper case."""
 
     model_config = SettingsConfigDict(
@@ -44,11 +50,17 @@ class Settings(BaseSettings):
         env_ignore_empty=True,
         case_sensitive=False,
         extra="ignore",
+        dotenv_filtering="only_existing",
+        hide_input_in_errors=True,
     )
 
+
+class Settings(ModuleSettings):
+    """Service configuration. Module-specific fields live with the business code."""
+
     app_env: Literal["local", "test", "production"] = "local"
-    app_service_name: str = "mcp-service-template"
-    app_service_version: str = "0.2.0"
+    app_service_name: str = Field(default=PROJECT["name"], pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
+    app_service_version: str = Field(default=PROJECT["version"], min_length=1, pattern=r"^\S+$")
 
     server_host: str = "127.0.0.1"
     server_port: int = Field(default=18082, ge=1, le=65535)
@@ -58,12 +70,23 @@ class Settings(BaseSettings):
 
     security_bearer_token: SecretStr | None = None
 
-    demo_max_items: int = Field(default=50, ge=1, le=1000)
-
     observability_log_level: str = "INFO"
     observability_metrics_namespace: str = Field(
-        default="mcp_service_template", pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$"
+        default_factory=lambda data: metrics_namespace(data["app_service_name"]),
+        pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$",
     )
+
+    mcp_dependency_timeout_seconds: float = Field(default=10.0, gt=0, le=60, allow_inf_nan=False)
+    mcp_http_connect_timeout_seconds: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+    mcp_http_read_timeout_seconds: float = Field(default=8.0, gt=0, allow_inf_nan=False)
+    mcp_http_max_concurrency: int = Field(default=20, ge=1, le=100)
+    mcp_async_max_concurrency: int = Field(default=20, ge=1, le=100)
+    mcp_blocking_max_workers: int = Field(default=4, ge=1, le=32)
+    mcp_queue_max_size: int = Field(default=20, ge=0)
+    mcp_queue_timeout_ms: int = Field(default=500, ge=0)
+    mcp_query_max_rows: int = Field(default=100, ge=1, le=1000)
+    mcp_http_max_response_bytes: int = Field(default=2 * 1024 * 1024, ge=1, le=10 * 1024 * 1024)
+    mcp_shutdown_timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
 
     nacos_enabled: bool = False
     nacos_server_addr: str = ""
@@ -108,23 +131,56 @@ class Settings(BaseSettings):
                 for pattern in self.mcp_allowed_hosts
             ):
                 raise ValueError(
-                    f"MCP_ALLOWED_HOSTS must cover the registered endpoint {advertised}; "
+                    "MCP_ALLOWED_HOSTS must cover the registered endpoint; "
                     "add the host:port pattern or fix NACOS_PUBLIC_HOST / NACOS_PUBLIC_PORT"
                 )
         return self
+
+
+def build_execution_policy(settings: "Settings") -> ExecutionPolicy:
+    """Translate the validated flat settings into the immutable execution contract."""
+    return ExecutionPolicy(
+        timeout_seconds=settings.mcp_dependency_timeout_seconds,
+        http_connect_timeout_seconds=settings.mcp_http_connect_timeout_seconds,
+        http_read_timeout_seconds=settings.mcp_http_read_timeout_seconds,
+        http_max_concurrency=settings.mcp_http_max_concurrency,
+        async_max_concurrency=settings.mcp_async_max_concurrency,
+        blocking_max_workers=settings.mcp_blocking_max_workers,
+        queue_max_size=settings.mcp_queue_max_size,
+        queue_timeout_ms=settings.mcp_queue_timeout_ms,
+        query_max_rows=settings.mcp_query_max_rows,
+        http_max_response_bytes=settings.mcp_http_max_response_bytes,
+    )
+
+
+def environment_files(environment: str) -> tuple[Path, Path]:
+    return SERVICE_ROOT / f".env.{environment}", SERVICE_ROOT / f".env.{environment}.local"
+
+
+def read_settings[T: ModuleSettings](model: type[T], environment: str, prefix: str = "") -> T:
+    files = environment_files(environment)
+    try:
+        return model(_env_file=files, _env_prefix=prefix)
+    except ValidationError as exc:
+        fields = {prefix + str(e["loc"][0]).upper() for e in exc.errors() if e["loc"]}
+        if fields:
+            raise ValueError(f"Invalid configuration: {', '.join(sorted(fields))}") from None
+        if model is Settings:
+            raise  # Framework validators report only field names and the violated rule.
+        raise ValueError(f"Invalid configuration for {prefix}") from None
+    except SettingsError:
+        raise ValueError(f"Invalid configuration for {prefix or 'service'}") from None
 
 
 def load_settings() -> Settings:
     environment = os.environ.get("APP_ENV", "local")
     if environment not in {"local", "test", "production"}:
         raise ValueError("APP_ENV must be local, test or production")
-    # ".env.<env>.local" is gitignored and holds real addresses or credentials for one host.
-    settings = Settings(
-        _env_file=(
-            SERVICE_ROOT / f".env.{environment}",
-            SERVICE_ROOT / f".env.{environment}.local",
-        )
-    )
+    for path in environment_files(environment):
+        selected = dotenv_values(path).get("APP_ENV", environment)
+        if selected != environment:
+            raise ValueError("APP_ENV does not match the selected environment file")
+    settings = read_settings(Settings, environment)
     if settings.app_env != environment:
         raise ValueError("APP_ENV does not match the selected environment file")
     return settings

@@ -13,6 +13,5 @@ __pycache__/
 .ruff_cache/
 *.log
 
-# macOS / 本地议题草稿
+# macOS
 .DS_Store
-.scratch/

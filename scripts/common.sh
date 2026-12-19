@@ -2,8 +2,6 @@
 # Shared paths and fail-closed process identity checks; source from root entrypoints.
 SERVICE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 RUNTIME_DIR="${SERVICE_ROOT}/.runtime"
-PID_FILE="${RUNTIME_DIR}/mcp-service-template.pid"
-PROCESS_LOG_FILE="${RUNTIME_DIR}/mcp-service-template.log"
 UV_CONFIG="${SERVICE_ROOT}/uv.toml"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) VENV_PYTHON="${SERVICE_ROOT}/.venv/Scripts/python.exe" ;;
@@ -12,6 +10,29 @@ esac
 
 require_python() {
   test -x "${VENV_PYTHON}" || { echo "Run bash ./install.sh first." >&2; return 1; }
+}
+
+# Use the build identity even when a deployment overrides the Nacos service name.
+set_process_paths() {
+  require_python || return 1
+  local project_name
+  project_name="$("${VENV_PYTHON}" -I "${SERVICE_ROOT}/scripts/template.py" project-name)" || return 1
+  [[ "${project_name}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || { echo "Invalid project name." >&2; return 1; }
+  PID_FILE="${RUNTIME_DIR}/${project_name}.pid"
+  PROCESS_LOG_FILE="${RUNTIME_DIR}/${project_name}.log"
+  check_process_records "${PID_FILE}"
+}
+
+check_process_records() {
+  local record
+  for record in "${RUNTIME_DIR}"/*.pid "${RUNTIME_DIR}"/*.pid.next "${RUNTIME_DIR}"/windows/service*.json; do
+    [ -e "${record}" ] || [ -L "${record}" ] || continue
+    if [ -L "${record}" ] || [ "${record}" != "${1:-}" ] || [ ! -f "${record}" ] ||
+       ! [[ "$(<"${record}")" =~ ^[1-9][0-9]*$ ]]; then
+      echo "Conflicting or invalid process record: ${record}. Use its original lifecycle entrypoint." >&2
+      return 1
+    fi
+  done
 }
 
 lock_runtime() {
@@ -23,7 +44,7 @@ lock_runtime() {
 }
 
 process_alive() {
-  [[ "$1" =~ ^[1-9][0-9]*$ ]] && kill -0 "$1" 2>/dev/null
+  [[ "$1" =~ ^[1-9][0-9]*$ ]] && { kill -0 "$1" 2>/dev/null || [ -d "/proc/$1" ]; }
 }
 
 managed_process() {
@@ -35,8 +56,5 @@ managed_process() {
 }
 
 require_stopped() {
-  if [ -f "${PID_FILE}" ] && process_alive "$(<"${PID_FILE}")"; then
-    echo "PID file points to a live process; use stop.sh before changing runtime files." >&2
-    return 1
-  fi
+  check_process_records
 }

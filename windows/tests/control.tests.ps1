@@ -37,16 +37,28 @@ while ($true) {
     [IO.File]::WriteAllText((Join-Path $fixture 'service.ps1'), $service, $utf8)
     . (Join-Path $fixture 'windows/common.ps1')
     $lock = Enter-ControlLock; $lock.Dispose()
+    foreach ($record in @('.runtime/legacy.pid', '.runtime/windows/service.next.json')) {
+        $path = Join-Path $fixture $record
+        Write-Utf8 $path 'unknown'
+        Must-Fail { Assert-Stopped }
+        Remove-Item -LiteralPath $path
+    }
     $probe = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
     $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
     $shell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
-    Start-OwnedService $shell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $fixture 'service.ps1'), [string]$port) '127.0.0.1' $port
+    Start-OwnedService $shell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $fixture 'service.ps1'), [string]$port) '127.0.0.1' $port -ProjectName 'stock'
     $original = Get-Content -Encoding UTF8 -LiteralPath $StatePath -Raw
     $state = Read-State
     Check ([bool](Get-OwnedProcess $state)) 'Managed worker missing.'
-    Start-OwnedService $shell @('-NoProfile') '127.0.0.1' $port
+    Check ($state.projectName -eq 'stock') 'Project identity missing.'
+    Must-Fail { Start-OwnedService $shell @('-NoProfile') '127.0.0.1' $port -ProjectName 'renamed' }
+    $state.PSObject.Properties.Remove('projectName')
+    Write-Utf8 $StatePath ($state | ConvertTo-Json)
+    Check ([bool](Get-OwnedProcess (Read-State))) 'Legacy record no longer recognized.'
+    Write-Utf8 $StatePath $original
+    Start-OwnedService $shell @('-NoProfile') '127.0.0.1' $port -ProjectName 'stock'
     Check ((Get-Content -Encoding UTF8 -LiteralPath $StatePath -Raw) -eq $original) 'Repeated start changed identity.'
-    Must-Fail { Start-OwnedService $shell @('-NoProfile') '127.0.0.1' $port -Environment 'test' }
+    Must-Fail { Start-OwnedService $shell @('-NoProfile') '127.0.0.1' $port -ProjectName 'stock' -Environment 'test' }
     $descendantId = [int](Get-Content -Encoding UTF8 -LiteralPath (Join-Path $fixture 'child.pid'))
     Check ([bool](Get-Process -Id $descendantId -ErrorAction SilentlyContinue)) 'Owned descendant missing.'
     $null = New-Item -ItemType Directory -Path (Join-Path $fixture 'dist')
@@ -82,7 +94,7 @@ while ($true) {
     Must-Fail { Remove-Outputs @('../outside') }
     $blocker = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $port)
     $blocker.Start()
-    try { Must-Fail { Start-OwnedService $shell @('-NoProfile') '127.0.0.1' $port } }
+    try { Must-Fail { Start-OwnedService $shell @('-NoProfile') '127.0.0.1' $port -ProjectName 'stock' } }
     finally { $blocker.Stop() }
     $env:TEMPLATE_WINDOWS_TEST = 'before'
     function Invoke-ProjectAction { $env:TEMPLATE_WINDOWS_TEST = 'changed'; throw 'expected failure' }

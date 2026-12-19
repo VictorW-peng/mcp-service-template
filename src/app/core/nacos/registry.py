@@ -7,13 +7,13 @@ from collections.abc import Awaitable, Callable, Sequence
 
 from app.core.config import Settings, nacos_problems
 from app.core.nacos.client import NacosAiClient, build_nacos_client
-from app.core.nacos.contract import ToolSpec, contracts_match, describe_contract_difference
 from app.core.nacos.errors import (
     NacosConfigError,
     NacosConflictError,
     NacosRegistrationError,
     NacosUnavailableError,
 )
+from app.core.tool_contract import ToolSpec, contracts_match, describe_contract_difference
 
 logger = logging.getLogger(__name__)
 

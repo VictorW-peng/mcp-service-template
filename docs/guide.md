@@ -10,24 +10,29 @@ mcp-service-template/
     main.py                 唯一 ASGI 入口
     core/
       application.py        应用装配与 lifespan
-      config.py             全部配置字段，字段名即环境变量名
+      config.py             核心配置与模块配置基类
       resources.py          共享资源生命周期与就绪状态
+      execution/            策略、并发、超时、HTTP 客户端与受控查询
       security.py           入口鉴权与请求 ID
-      nacos/                注册编排、SDK 适配、契约比较、失败分类
+      tool_contract.py      工具输入契约规范化、比较与快照
+      nacos/                注册编排、SDK 适配与失败分类
     modules/
+      application.py        显式业务模块清单
       demo/
+        config.py           示例模块独立配置
         mcp.py              工具注册
         schemas.py          输入输出模型
         service.py          业务逻辑
         errors.py           错误码
     observability/          日志和指标
+  examples/equipment/       可选设备巡检示例（默认不注册、不入包）
   tests/                    单元、装配与 MCP 协议测试
   scripts/                  生命周期公共函数、打包器、Nacos 验收脚本
   windows/                  Windows 原生入口
   docs/                     结构、迁移与开发约定
 ```
 
-新增模块时复制 `modules/demo/`，在 `core/application.py` 的 `create_app()` 里接线；需要开关或限额时在 `core/config.py` 增加字段（字段名小写即环境变量名），并同步三份环境配置与中文注释。模块没有独立的 main.py、端口、虚拟环境或启动脚本。
+新增模块时在 `modules/application.py` 中登记模块、注册函数和配置类型，保留单应用与单入口。业务配置随模块维护，三份环境配置同步更新。详见[派生与注册指南](onboarding.md)。
 
 ## 服务与工具
 
@@ -57,15 +62,15 @@ bash ./build.sh production
 bash ./clean.sh
 ```
 
-start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产进程仍由外部交付流程管理。PID 和进程日志位于 `.runtime/mcp-service-template.pid`、`.runtime/mcp-service-template.log`。
+start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产进程仍由外部交付流程管理。PID 和进程日志位于 `.runtime/<项目名>.pid`、`.runtime/<项目名>.log`。
 
 依赖版本由 uv.lock 锁定，MCP SDK 使用官方 v1 FastMCP。只有依赖变化才执行 `bash ./install.sh --refresh-lock`。更换内网源只修改 uv.toml，安装离线导出锁定版本和哈希，再按指定源执行 `uv pip sync --require-hashes`。
 
 ## 配置与安全
 
-按 APP_ENV 读取 `.env.local`、`.env.test` 或 `.env.production`，进程环境变量优先。变量名就是 `Settings` 字段名的大写形式，没有嵌套分隔符：改一个字段就对应改一个变量。
+按 APP_ENV 读取 `.env.local`、`.env.test` 或 `.env.production`，进程环境变量优先。框架字段直接大写，模块字段在大写后加上模块名前缀，如 `demo.max_items` 对应 `DEMO_MAX_ITEMS`。
 
-- APP_ENV、APP_SERVICE_NAME、APP_SERVICE_VERSION：运行环境、服务名和定义版本。
+- APP_ENV、APP_SERVICE_NAME、APP_SERVICE_VERSION：运行环境、服务名和定义版本。服务名和版本留空时默认读取工程身份，派生后由 `application.json` 提供，原始模板由 `pyproject.toml` 提供。
 - SERVER_HOST、SERVER_PORT：HTTP 监听地址与统一端口，默认 `127.0.0.1:18082`。
 - SECURITY_BEARER_TOKEN：统一 MCP Token，客户端使用 `Authorization: Bearer <token>`；test/production 或非回环监听必须配置。
 - MCP_ALLOWED_HOSTS、MCP_ALLOWED_ORIGINS：JSON 数组，保留 SDK 的 DNS rebinding 防护；登记给 Nacos 的地址必须被 MCP_ALLOWED_HOSTS 覆盖，否则启动即报配置错误。
@@ -95,6 +100,36 @@ test/production 默认启用，local 默认关闭。启动时按 APP_SERVICE_NAM
 
 verify.sh 在同一个环境执行 Ruff 和全部 pytest。单元测试覆盖配置校验、工具限额、契约比较和失败分类；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，并验证鉴权、未知工具和限额错误。
 
-build.sh 默认 production，只检查解释器与锁文件后生成 `dist/mcp-service-template-0.2.0-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本、文档和 Windows 入口，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
+发布前运行 `python scripts/contract_snapshot.py`：它使用 local 设置并关闭 Nacos，把当前 `tools/list` 与 `tests/contracts/demo-tools.json` 比较；有差异时输出 unified diff 并以非零退出，只有 `--write` 才更新快照。工具元数据与 annotations 不属于 Nacos 的输入契约比较，由这份受版本控制的快照审阅。
+
+build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项目名>-<版本>-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本、文档和 Windows 入口，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
+
+在模板开发目录运行 `.venv/bin/python scripts/verify_derivation.py`，Windows 使用 `.venv-windows\Scripts\python.exe scripts/verify_derivation.py` 并预备离线安装缓存。脚本在临时副本初始化、删除 demo、装入双模块，再删除一个模块。两轮均运行通用验证和官方客户端，最后构建 local、核验归档和包内校验和、解包并直连。直连显式关闭 `NACOS_ENABLED`、`NACOS_REQUIRED`。发布包携带 `template.json` 和存在时的 `application.json`，派生验收入口及夹具只随开发源码提供。
 
 本工程在自己的目录独立构建和交付，没有仓库根统一发布层。迁移差异和客户端切换方式见 docs/structure.md。
+
+## 业务接入与执行控制（MCP-03）
+
+`app.extensions` 追加导出 `ExecutionPolicy`、`CallRunner`、`HttpClient`、`BlockingExecutor`、`QueryLimits`、`DependencyError`、`DependencyErrorCode`、`ExecutionState`（以及分页模型 `QueryPage`、`QueryWindow`）。模块装配时通过 `context.execution`、`registry.execution`、`registry.environment` 使用同一份应用策略和有效环境；共享配置可用 `BusinessApp.shared_settings_type` 以 `SHARED_` 前缀声明。接口用法见 [模块边界](structure.md#受控执行与外部依赖mcp-03) 与设备示例。
+
+新增的公共配置均为非敏感，三份标准配置与 `FRAMEWORK_KEYS` 同步维护：
+
+| 变量 | 默认值 | 含义 |
+| --- | ---: | --- |
+| `MCP_DEPENDENCY_TIMEOUT_SECONDS` | 10 | 单次依赖调用总预算（秒），硬上限 60 |
+| `MCP_HTTP_CONNECT_TIMEOUT_SECONDS` | 3 | HTTP 连接超时（秒），受剩余预算约束 |
+| `MCP_HTTP_READ_TIMEOUT_SECONDS` | 8 | HTTP 读取超时（秒），受剩余预算约束 |
+| `MCP_HTTP_MAX_CONCURRENCY` | 20 | 单个 HTTP 资源并发数（1–100） |
+| `MCP_ASYNC_MAX_CONCURRENCY` | 20 | 单个异步 SDK/查询资源并发数（1–100） |
+| `MCP_BLOCKING_MAX_WORKERS` | 4 | 单个阻塞执行器线程数（1–32） |
+| `MCP_QUEUE_MAX_SIZE` | 20 | 每资源最大排队数，0 表示不排队 |
+| `MCP_QUEUE_TIMEOUT_MS` | 500 | 最大排队等待（毫秒） |
+| `MCP_QUERY_MAX_ROWS` | 100 | 受控查询默认最多返回条数（1–1000） |
+| `MCP_HTTP_MAX_RESPONSE_BYTES` | 2097152 | 解压后响应字节上限（1–10485760） |
+| `MCP_SHUTDOWN_TIMEOUT_SECONDS` | 15 | 所有业务资源共享的关闭等待预算（秒） |
+
+严格输入用 `ToolRegistry.tool(..., strict_input=True)` 显式选择，公开 `inputSchema.additionalProperties=false`，并在 SDK 预处理前拒绝额外字段和原始非字符串字段；未选择时保持原 demo 工具的默认行为。
+
+设备巡检示例的启用、配置片段、两个工具契约、四种数据源和独立验收见 [设备示例](../examples/equipment/README.md)。在模板仓库执行 `.venv/bin/python examples/equipment/verify.py`，会在临时派生副本跑四种 local 模式、快照、构建、校验和与解包后的官方客户端调用；默认 `verify.sh` 不扫描根 `examples/`，也不把示例打入包。
+
+关闭阶段先撤销就绪并禁止新准入，清空排队，在 `MCP_SHUTDOWN_TIMEOUT_SECONDS` 的共享预算内等待在途调用，超时后取消可取消的异步任务；随后退出 MCP 会话管理器、逆序释放资源。仍被线程使用的资源通过 `runner.finish_with(finalizer)` 延迟到最后一个真实调用结束后再释放，不阻塞其他资源清理。Linux 启动脚本同时传入 `--timeout-graceful-shutdown`，Windows 把同一预算记录进启动状态并传给 Job Object 等待窗口；进程归属核验保持不变。

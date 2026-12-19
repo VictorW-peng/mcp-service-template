@@ -14,7 +14,7 @@
 
 本机策略阻止脚本时，可对单次调用使用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1`；企业策略优先，不修改机器或用户策略。
 
-Windows 状态与日志位于 `.runtime/windows/`。启停支持 local、test；切换环境先 restart，production 运行交外部服务管理器。进程创建时先暂停、归属专属 Windows Job Object 后恢复，停止前核对创建时间、路径与随机标记；先尝试 CTRL_BREAK，超时仅清理该 Job Object 内的进程树。身份异常时保留记录和日志，拒绝猜测归属，不按进程名或端口终止程序。
+Windows 状态与日志位于 `.runtime/windows/`。停服等待窗口读取启动时解析的 `MCP_SHUTDOWN_TIMEOUT_SECONDS` 并写入同一启动记录，同时传给受管 worker 的 Job Object 等待逻辑；内层保留 ASGI 收尾与业务关闭预算，外层再覆盖终止和轮询时间。启停支持 local、test；切换环境先 restart，production 运行交外部服务管理器。进程创建时先暂停、归属专属 Windows Job Object 后恢复，停止前核对创建时间、路径与随机标记；先尝试 CTRL_BREAK，超时仅清理该 Job Object 内的进程树。身份异常时保留记录和日志，拒绝猜测归属，不按进程名或端口终止程序。
 
 安装、构建、验证与清理遇到服务记录时会拒绝操作；Linux 或旧 Windows 服务记录通过原入口处理。clean 仅删除本程序构建/检查产物，保留配置、依赖与日志，拒绝越界路径、符号链接或目录联接。verify 包含 20 项 Windows 进程/清理契约；Linux 专项测试只在 Linux 验证，Windows 跳过项单独报告。
 

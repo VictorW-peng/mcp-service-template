@@ -1,0 +1,43 @@
+from contextlib import asynccontextmanager
+
+import pytest
+
+from tests.support.protocol import client_session, forbid_nacos, running_server
+
+
+@pytest.fixture
+def mcp_client():
+    @asynccontextmanager
+    async def connect(app):
+        with running_server(app) as url:
+            async with client_session(url, app.title) as session:
+                yield session
+
+    return connect
+
+
+@pytest.fixture(autouse=True)
+def isolated_configuration(tmp_path, monkeypatch):
+    """The host's deployment and private overrides must never influence protocol tests."""
+    import os
+    from app.core import config
+
+    for key in os.environ:
+        if key.upper().startswith(
+            (
+                "APP_",
+                "SERVER_",
+                "MCP_",
+                "NACOS_",
+                "SECURITY_",
+                "OBSERVABILITY_",
+                "ALPHA_",
+                "BETA_",
+                "EQUIPMENT_",
+                "SHARED_",
+            )
+        ):
+            monkeypatch.delenv(key)
+    monkeypatch.setattr(config, "SERVICE_ROOT", tmp_path)
+    with forbid_nacos():
+        yield
