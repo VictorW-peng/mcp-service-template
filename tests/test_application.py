@@ -60,6 +60,7 @@ def test_failed_resource_marks_readiness_unhealthy_and_stays_sanitized():
         assert response.status_code == 503
         assert response.json()["capabilities"]["broken"] == "error"
         assert "private upstream" not in response.text
+        assert client.portal is not None
         content, _ = client.portal.call(app.state.mcp.call_tool, "shipping_zone", {})
         assert content[0].text == "north"
 
@@ -138,3 +139,24 @@ async def test_optional_failure_is_local_and_safe(enabled, state, message, mcp_c
         assert (await session.call_tool("independent", {})).content[0].text == "ok"
         assert "secret-value" not in str(error) + response.text + caplog.text
     assert events == (["create"] * 2 if enabled else [])
+
+
+@pytest.mark.asyncio
+async def test_official_initialize_rejects_untrusted_requests(caplog):
+    import httpx
+    from tests.support.protocol import client_session, running_server
+
+    auth = {"Authorization": "Bearer protocol-test-token"}
+    app = direct_app()
+    with running_server(app) as url:
+        for headers, status in (
+            ({}, 401),
+            ({"Authorization": "Bearer wrong"}, 401),
+            ({**auth, "Host": "invalid.example"}, 421),
+            ({**auth, "Origin": "https://invalid.example/?signature=secret-marker"}, 403),
+        ):
+            with pytest.raises(ExceptionGroup) as failure:
+                async with client_session(url, app.title, headers):
+                    pytest.fail("unexpected successful initialization")
+            assert failure.group_contains(httpx.HTTPStatusError, match=rf"\b{status}\b")
+    assert "secret-marker" not in caplog.text

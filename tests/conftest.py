@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from tests.support.protocol import client_session, running_server
+from tests.support.protocol import client_session, forbid_nacos, running_server
 
 
 @pytest.fixture
@@ -28,3 +28,5 @@ def isolated_configuration(tmp_path, monkeypatch):
         ):
             monkeypatch.delenv(key)
     monkeypatch.setattr(config, "SERVICE_ROOT", tmp_path)
+    with forbid_nacos():
+        yield

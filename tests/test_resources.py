@@ -144,3 +144,19 @@ async def test_required_failure_rolls_back_in_reverse_even_if_close_fails():
     assert "ready" not in resources.statuses().values()
     with pytest.raises(CapabilityNotReadyError):
         resources.get("second")
+
+
+@pytest.mark.asyncio
+async def test_repeated_start_cannot_skip_failed_required_resource():
+    resources = AppResources()
+
+    def fail():
+        raise RuntimeError("internal")
+
+    resources.register("db", enabled=True, required=True, factory=fail)
+    resources.register(
+        "next", enabled=True, start=lambda: pytest.fail("started"), close=lambda: None
+    )
+    for _ in range(2):
+        with pytest.raises(CapabilityStartupError):
+            await resources.start()

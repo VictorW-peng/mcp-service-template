@@ -39,7 +39,7 @@ def settings(**overrides):
     values = {"security_bearer_token": "protocol-test-token"}
     values.update(NACOS)
     values.update(overrides)
-    return Settings(**values)
+    return Settings.model_validate(values)
 
 
 def test_failed_registration_marks_readiness_unhealthy():

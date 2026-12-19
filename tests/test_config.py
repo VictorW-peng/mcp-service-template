@@ -4,7 +4,7 @@ from pydantic import ValidationError
 from app.core.config import Settings, load_settings
 from app.core.modules import configuration_keys
 from app.modules import application
-from app.core.environment import standard_files
+from app.core.environment import FRAMEWORK_KEYS, standard_files
 
 
 def test_single_program_defaults():
@@ -69,7 +69,9 @@ def test_environment_templates_cover_all_settings():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    for environment, path, values in standard_files(root, configuration_keys(application)):
+    assert FRAMEWORK_KEYS == {field.upper() for field in Settings.model_fields}
+    for file in standard_files(root, configuration_keys(application)):
+        environment, path = file.environment, file.path
         parsed = Settings(_env_file=path, security_bearer_token="template-test-token")
         assert parsed.app_env == environment
         for module in application.modules:

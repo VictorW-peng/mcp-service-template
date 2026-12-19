@@ -3,7 +3,6 @@
 import argparse
 import json
 import re
-import shutil
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,7 +12,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(ROOT / "src"))
     sys.dont_write_bytecode = True
 
-from app.core.environment import standard_files  # noqa: E402
+from app.core.environment import StandardFile, standard_files  # noqa: E402
 from app.core.identity import (  # noqa: E402
     metrics_namespace,
     project_identity,
@@ -30,12 +29,13 @@ def _records(root: Path) -> list[Path]:
     return [*runtime.glob("*.pid"), *runtime.glob("*.pid.next"), *windows.glob("service*.json")]
 
 
-def check(root: Path) -> str:
-    project = project_identity(root)
+def check(root: Path, files: list[StandardFile]) -> str:
+    project = project_identity(root, files)
     template = template_identity(root)
     name, version = project["name"], project["version"]
     derived = (root / "application.json").exists()
-    for _, path, values in standard_files(root):
+    for file in files:
+        path, values = file.path, file.values
         service = values["APP_SERVICE_NAME"]
         definition = values["APP_SERVICE_VERSION"]
         metrics = values["OBSERVABILITY_METRICS_NAMESPACE"]
@@ -48,12 +48,6 @@ def check(root: Path) -> str:
                 raise ValueError(
                     f"{path.name}: missing or residual OBSERVABILITY_METRICS_NAMESPACE"
                 )
-        elif (
-            service not in ("", name)
-            or definition not in ("", version)
-            or metrics not in ("", metrics_namespace(name))
-        ):
-            raise ValueError(f"{path.name}: existing identity without application.json")
         validate_identity(service or name, definition or version)
         if metrics and not re.fullmatch(r"[a-zA-Z_:][a-zA-Z0-9_:]*", metrics):
             raise ValueError(f"{path.name}: invalid OBSERVABILITY_METRICS_NAMESPACE")
@@ -75,15 +69,16 @@ def initialize(root: Path, name: str, version: str) -> None:
         template["name"]
     ):
         raise ValueError("Choose an independent project name")
-    check(root)
+    files = standard_files(root)
+    check(root, files)
     updates = {
         "APP_SERVICE_NAME": name,
         "APP_SERVICE_VERSION": version,
         "OBSERVABILITY_METRICS_NAMESPACE": metrics_namespace(name),
     }
     contents = {}
-    for _, path, _ in standard_files(root):
-        text = path.read_bytes().decode("utf-8")
+    for file in files:
+        path, text = file.path, file.text
         for key, value in updates.items():
             text = re.sub(rf"^{key}=[^\r\n]*", f"{key}={value}", text, flags=re.M)
         contents[path] = text
@@ -94,10 +89,10 @@ def initialize(root: Path, name: str, version: str) -> None:
         stage = Path(directory)
         backups = stage / "original"
         backups.mkdir()
+        for file in files:
+            (backups / file.path.name).write_bytes(file.text.encode("utf-8"))
         for path, text in contents.items():
             (stage / path.name).write_bytes(text.encode("utf-8"))
-            if path != manifest:
-                shutil.copy2(path, backups / path.name)
         promoted = []
         try:
             for path in contents:
@@ -125,7 +120,7 @@ def main() -> None:
             initialize(ROOT, args.name, args.version)
             print(f"Initialized {args.name} {args.version}")
         else:
-            print(check(ROOT))
+            print(check(ROOT, standard_files(ROOT)))
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f"Identity check failed: {error}\n")
 

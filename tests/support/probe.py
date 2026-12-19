@@ -5,12 +5,13 @@ import sys
 from pathlib import Path
 
 import httpx
-from protocol import client_session, running_server
-
-import app.main
+sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
+from tests.support.protocol import client_session, forbid_nacos, running_server
 
 
 async def probe():
+    import app.main
+
     assert Path(app.main.__file__).resolve() == Path.cwd() / "src/app/main.py"
     dual = sys.argv[1] == "dual"
     with running_server(app.main.app) as url:
@@ -36,4 +37,5 @@ async def probe():
 
 
 if __name__ == "__main__":
-    asyncio.run(probe())
+    with forbid_nacos():
+        asyncio.run(probe())

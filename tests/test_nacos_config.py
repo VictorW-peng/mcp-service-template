@@ -11,7 +11,7 @@ def enabled(**overrides):
         "mcp_allowed_hosts": ["127.0.0.1:*", "10.0.0.20:*"],
     }
     values.update(overrides)
-    return Settings(**values)
+    return Settings.model_validate(values)
 
 
 def test_nacos_is_disabled_by_default():

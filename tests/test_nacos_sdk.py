@@ -40,4 +40,5 @@ def test_mcp_models_accept_the_contract_we_build():
         ]
     )
     assert server.name == "demo"
+    assert tools.tools
     assert tools.tools[0].name == "add"

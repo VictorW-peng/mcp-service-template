@@ -100,6 +100,9 @@ class AppResources:
 
     async def start(self) -> None:
         for name, entry in self._entries.items():
+            if entry.status == CapabilityStatus.ERROR and entry.required:
+                await self.close()
+                raise CapabilityStartupError(name)
             if entry.status != CapabilityStatus.CONFIGURED:
                 continue
             try:
@@ -147,6 +150,9 @@ class AppResources:
             or (entry.required is False and entry.startup_failed)
             for entry in self._entries.values()
         )
+
+    def __contains__(self, name: str) -> bool:
+        return name in self._entries
 
     def statuses(self) -> dict[str, str]:
         return {name: entry.status.value for name, entry in self._entries.items()}
@@ -200,12 +206,12 @@ class ResourceAccess:
         self._resources = resources
         self._shared = frozenset(shared)
         for name in shared:
-            if not name.startswith("shared.") or name not in resources.statuses():
+            if not name.startswith("shared.") or name not in resources:
                 raise ValueError(f"invalid shared resource for {owner}: {name}")
 
     def provider(self, name: str) -> Callable[[], Any]:
         if (name not in self._shared and not name.startswith(f"{self._owner}.")) or (
-            name not in self._resources.statuses()
+            name not in self._resources
         ):
             raise ValueError(f"unknown or forbidden resource for {self._owner}: {name}")
         return lambda: self._resources.get(name)

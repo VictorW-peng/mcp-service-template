@@ -3,12 +3,23 @@
 import socket
 from contextlib import asynccontextmanager, contextmanager
 from threading import Thread
+from unittest.mock import patch
 import time
 
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 import uvicorn
+
+
+@contextmanager
+def forbid_nacos():
+    with patch(
+        "app.core.application.build_nacos_client",
+        side_effect=AssertionError("Unexpected Nacos client creation"),
+    ) as factory:
+        yield
+        factory.assert_not_called()
 
 
 @contextmanager
@@ -33,9 +44,11 @@ def running_server(app):
 
 
 @asynccontextmanager
-async def client_session(url, name):
+async def client_session(url, name, headers=None):
+    if headers is None:
+        headers = {"Authorization": "Bearer protocol-test-token", "X-Request-ID": "protocol-001"}
     async with httpx.AsyncClient(
-        headers={"Authorization": "Bearer protocol-test-token", "X-Request-ID": "protocol-001"},
+        headers=headers,
         trust_env=False,
         timeout=15,
     ) as http_client:

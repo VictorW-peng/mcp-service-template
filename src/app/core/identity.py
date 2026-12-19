@@ -5,6 +5,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from app.core.environment import StandardFile, standard_files
+
 
 def validate_identity(name: str, version: str) -> None:
     if (
@@ -47,7 +49,7 @@ def template_identity(root: Path) -> dict[str, str]:
     return _manifest(root / "template.json", {"name", "version"})
 
 
-def project_identity(root: Path) -> dict[str, str]:
+def project_identity(root: Path, files: list[StandardFile] | None = None) -> dict[str, str]:
     template = template_identity(root)
     path = root / "application.json"
     if path.exists() or path.is_symlink():
@@ -60,6 +62,15 @@ def project_identity(root: Path) -> dict[str, str]:
     validate_identity(project["name"], project["version"])
     if project["name"] != template["name"]:
         raise ValueError("Missing application.json for renamed project")
+    for file in files if files is not None else standard_files(root):
+        values = file.values
+        if (
+            values["APP_SERVICE_NAME"] not in ("", project["name"])
+            or values["APP_SERVICE_VERSION"] not in ("", project["version"])
+            or values["OBSERVABILITY_METRICS_NAMESPACE"]
+            not in ("", metrics_namespace(project["name"]))
+        ):
+            raise ValueError(f"{file.path.name}: existing identity without application.json")
     return {"name": project["name"], "version": project["version"]}
 
 

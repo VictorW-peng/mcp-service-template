@@ -178,3 +178,19 @@ def test_shell_paths_ignore_deployment_and_reject_conflicting_records(copy):
         path.write_text("invalid")
         assert invoke().returncode != 0
         path.unlink()
+
+
+def test_missing_application_manifest_cannot_revert_process_identity(copy):
+    run(copy, "init", "stock", "1.0.0")
+    (copy / "application.json").unlink()
+    assert "application.json" in run(copy, "project-name", succeeds=False)
+
+
+def test_check_detects_same_missing_field_in_every_environment(copy):
+    for env in ("local", "test", "production"):
+        file = copy / f".env.{env}"
+        lines = file.read_text(encoding="utf-8").splitlines()
+        file.write_text(
+            "\n".join(s for s in lines if not s.startswith("SERVER_PORT=")), encoding="utf-8"
+        )
+    assert "SERVER_PORT" in run(copy, "check", succeeds=False)

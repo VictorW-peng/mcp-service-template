@@ -29,7 +29,7 @@ def settings(**overrides):
         "mcp_allowed_hosts": ["127.0.0.1:*", "10.0.0.20:18082"],
     }
     values.update(overrides)
-    return Settings(**values)
+    return Settings.model_validate(values)
 
 
 class FakeClient:
@@ -98,19 +98,17 @@ def test_conflicting_contract_fails_without_registering_endpoint():
 
 
 def test_incomplete_configuration_fails_before_client_creation():
-    created = []
     instance = NacosRegistry(
         settings=Settings(nacos_enabled=True),
         service_name="demo-tools",
         service_version="1.0.0",
         description="demo tools",
         tool_provider=tools,
-        client_factory=lambda _: created.append(True),
+        client_factory=lambda _: pytest.fail("unexpected Nacos client creation"),
     )
     with pytest.raises(NacosConfigError) as error:
         asyncio.run(instance.start())
     assert "NACOS_SERVER_ADDR" in str(error.value)
-    assert created == []
 
 
 def test_disabled_registry_does_nothing():
