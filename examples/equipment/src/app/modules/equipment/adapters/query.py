@@ -32,11 +32,14 @@ class QueryEquipmentGateway:
         return None
 
     async def close(self) -> None:
+        await self._runner.finish_with(self._close_now)
+
+    async def _close_now(self) -> None:
         await self._runner.aclose()
 
     async def get_status(self, workshop_id: str, device_id: str) -> DeviceStatus:
         try:
-            payload = await self._runner.run_async(
+            payload = await self._runner.run_blocking(
                 lambda: self._source.get_status(workshop_id, device_id)
             )
         except DependencyError:
@@ -64,7 +67,7 @@ class QueryEquipmentGateway:
 
         async def fetch(cursor: str | None) -> QueryPage:
             try:
-                payload = await self._runner.run_async(
+                payload = await self._runner.run_blocking(
                     lambda: self._source.get_alarms_page(
                         workshop_id, device_id, cursor, self._page_size
                     )

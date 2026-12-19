@@ -315,6 +315,9 @@ class HttpClient:
             return
         self._closed = True
         client, self._client = self._client, None
+        await self._runner.finish_with(lambda: self._finish_close(client))
+
+    async def _finish_close(self, client: httpx.AsyncClient | None) -> None:
         try:
             await self._runner.aclose()
         finally:

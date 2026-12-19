@@ -48,6 +48,8 @@ EQUIPMENT_MAX_ROWS=
 
 范围固定为 `W01/A08`（主轴温度异常，多条告警）和 `W01/B09`（正常运行，无告警）；越界返回 `QUERY_SCOPE_DENIED` 且执行状态为 `not_sent`。上游返回错误归属、空状态、畸形 JSON 或缺字段时返回 `DEPENDENCY_INVALID_RESPONSE`，不会伪装为空集合。
 
+HTTP 4xx/5xx 不凭状态码单独推断上游拒绝：只有业务协议响应 `{"outcome":"rejected"}` 才返回 `DEPENDENCY_REJECTED / rejected`，其余按 `DEPENDENCY_UNAVAILABLE / unknown` 处理。
+
 完整公开快照见 `tests/contracts/equipment-tools.json`。运行 `scripts/contract_snapshot.py --snapshot tests/contracts/equipment-tools.json` 进行只读比较，审阅差异后才用 `--write` 更新。
 
 ## 四种数据源
@@ -57,7 +59,7 @@ EQUIPMENT_MAX_ROWS=
 | `http` | `HttpEquipmentGateway` | 复用受管理的 `HttpClient`；local 用 `httpx.MockTransport`，真实模式只发相对路径和绑定参数 |
 | `async_sdk` | `AsyncSdkEquipmentGateway` | 异步 SDK 直接等待，由 `CallRunner` 控制并发与预算 |
 | `sync_sdk` | `SyncSdkEquipmentGateway` | 通过 `CallRunner.run_blocking` 进入有界线程，超时后线程完成前仍占用名额 |
-| `query` | `QueryEquipmentGateway` | 受控游标分页、字段白名单、`QueryLimits` 截断和完整性检查 |
+| `query` | `QueryEquipmentGateway` | 受控游标分页、字段白名单、`QueryLimits` 截断和完整性检查；同步查询源进入受限线程 |
 
 四种适配器实现同一个 `EquipmentGateway` 协议并共用 `mock/data.py` 的固定数据；服务端切换只需改 `EQUIPMENT_SOURCE` 并重启。业务代码不根据数据源分支，工具 Schema 与元数据在四种模式下完全一致。默认配置不构造未选中的适配器。
 

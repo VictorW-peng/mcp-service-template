@@ -18,19 +18,32 @@ def _check_status(response: httpx.Response) -> None:
     code = response.status_code
     if 200 <= code < 300:
         return
-    if 400 <= code < 500 and code not in (408, 429):
+    if 300 <= code < 400:
+        raise invalid_response("上游返回了未预期的重定向或状态码。")
+    # HTTP status alone never proves whether an operation ran. A rejection must
+    # be confirmed by the adapter's business protocol (`outcome: rejected`).
+    rejection = False
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict) and (
+        payload.get("outcome") == "rejected" or payload.get("rejected") is True
+    ):
+        rejection = True
+    if rejection:
         raise DependencyError(
             DependencyErrorCode.DEPENDENCY_REJECTED,
             ExecutionState.REJECTED,
-            f"上游明确拒绝了本次查询（HTTP {code}）。",
+            "上游业务协议明确拒绝了本次查询。",
         )
-    if code >= 500 or code in (408, 429):
+    if code >= 400:
         raise DependencyError(
             DependencyErrorCode.DEPENDENCY_UNAVAILABLE,
             ExecutionState.UNKNOWN,
-            "上游服务暂时不可用，无法确认上游执行结果。",
+            f"上游返回错误状态 HTTP {code}，无法确认上游执行结果。",
         )
-    raise invalid_response("上游返回了未预期的重定向或状态码。")
+    raise invalid_response("上游返回了未预期的状态码。")
 
 
 def _json(response: httpx.Response) -> object:

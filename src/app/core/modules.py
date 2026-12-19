@@ -39,7 +39,7 @@ class ModuleDefinition(Generic[T]):
 @dataclass(frozen=True)
 class BusinessApp:
     modules: tuple[ModuleDefinition[Any], ...] = ()
-    register_shared_resources: Callable[[ResourceRegistry], None] | None = None
+    register_shared_resources: Callable[..., None] | None = None
     shared_settings_type: type[ModuleSettings] | None = None
 
 

@@ -16,6 +16,7 @@ from .adapters.http import HttpEquipmentGateway
 from .adapters.query import QueryEquipmentGateway
 from .adapters.sync_sdk import SyncSdkEquipmentGateway
 from .config import EquipmentSettings
+from .gateway import EquipmentGateway
 from .mock.sdk import AsyncEquipmentSDK, QueryEquipmentSource, SyncEquipmentSDK
 from .mock.transport import build_mock_transport
 
@@ -72,7 +73,7 @@ def validate_configuration(settings: EquipmentSettings, environment: str) -> Non
 
 def build_gateway(
     settings: EquipmentSettings, policy: ExecutionPolicy, environment: str
-) -> object:
+) -> EquipmentGateway:
     validate_configuration(settings, environment)
     if settings.source == "http":
         headers = {}

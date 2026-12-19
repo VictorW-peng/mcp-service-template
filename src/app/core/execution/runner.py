@@ -78,7 +78,7 @@ class _BudgetScope:
             raise ValueError("timeout_seconds must be a finite number")
         if not math.isfinite(value) or value <= 0:
             raise ValueError("timeout_seconds must be a finite positive number")
-        return float(value)
+        return min(float(value), self._default_seconds)
 
     def __enter__(self) -> float:
         now = time.monotonic()
@@ -133,7 +133,10 @@ class CallRunner:
         self._active = 0
         self._waiters: deque[_Waiter] = deque()
         self._idle_waiters: list[asyncio.Future[None]] = []
+        self._idle_callbacks: list[Callable[[], Awaitable[None] | None]] = []
+        self._background_tasks: set[asyncio.Task[Any]] = set()
         self._admission_closed = False
+        self._finish_requested = False
         self._async_tasks: set[asyncio.Task[Any]] = set()
         self._blocking: BlockingExecutor | None = None
         self._closed = False
@@ -272,6 +275,46 @@ class CallRunner:
         for waiter in waiters:
             if not waiter.done():
                 waiter.set_result(None)
+        callbacks, self._idle_callbacks = self._idle_callbacks, []
+        for callback in callbacks:
+            self._schedule_callback(callback)
+
+    def _schedule_callback(self, callback: Callable[[], Awaitable[None] | None]) -> None:
+        try:
+            result = callback()
+        except Exception:
+            return
+        if not inspect.isawaitable(result):
+            return
+        task = asyncio.ensure_future(result)
+        self._background_tasks.add(task)
+
+        def settle(done: asyncio.Task[Any]) -> None:
+            self._background_tasks.discard(done)
+            try:
+                done.exception()
+            except BaseException:
+                pass
+
+        task.add_done_callback(settle)
+
+    def when_idle(self, callback: Callable[[], Awaitable[None] | None]) -> None:
+        """Run a finalizer once when no active call remains."""
+        if self._active == 0 and not self._waiters:
+            self._schedule_callback(callback)
+        else:
+            self._idle_callbacks.append(callback)
+
+    async def finish_with(self, finalizer: Callable[[], Awaitable[None] | None]) -> None:
+        """Stop admission; finalize now, or defer until the last real call ends."""
+        if self._finish_requested:
+            return
+        self._finish_requested = True
+        self.stop_admission()
+        if self._active == 0:
+            await finalizer()
+        else:
+            self.when_idle(finalizer)
 
     async def wait_idle(self) -> None:
         while self._active or self._waiters:

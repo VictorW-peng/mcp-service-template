@@ -8,9 +8,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 import threading
 from typing import TypeVar
 
-T = TypeVar("T")
+from app.core.execution.policy import MAX_BLOCKING_WORKERS
 
-MAX_BLOCKING_WORKERS = 32
+T = TypeVar("T")
 
 
 class BlockingExecutor:

@@ -7,10 +7,10 @@ from dataclasses import dataclass
 from typing import Generic, Literal, TypeVar
 
 from app.core.execution.errors import DependencyError, DependencyErrorCode, ExecutionState
+from app.core.execution.policy import MAX_QUERY_ROWS
 
 T = TypeVar("T")
 OverflowMode = Literal["truncate", "reject"]
-MAX_QUERY_ROWS = 1000
 
 
 @dataclass(frozen=True, slots=True)

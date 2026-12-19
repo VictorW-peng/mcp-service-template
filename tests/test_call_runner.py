@@ -315,3 +315,65 @@ async def test_supervisor_shares_one_absolute_deadline_across_runners():
     results = await asyncio.gather(*tasks, return_exceptions=True)
     assert all(isinstance(result, asyncio.CancelledError) for result in results)
     assert first.active == 0 and second.active == 0
+
+
+@pytest.mark.asyncio
+async def test_budget_scope_cannot_extend_past_the_runner_policy():
+    runner = CallRunner(ExecutionPolicy(timeout_seconds=0.05))
+    before = time.monotonic()
+    async with runner.budget(3600) as deadline:
+        assert deadline < before + 0.2
+    assert await runner.run_async(lambda: asyncio.sleep(0, result="ok")) == "ok"
+
+
+@pytest.mark.asyncio
+async def test_capacity_is_shared_within_a_runner_and_isolated_between_resources():
+    policy = ExecutionPolicy(
+        timeout_seconds=1, async_max_concurrency=1, queue_max_size=0, queue_timeout_ms=0
+    )
+    shared, other = CallRunner(policy, "shared"), CallRunner(policy, "other")
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold():
+        entered.set()
+        await release.wait()
+        return "held"
+
+    task = asyncio.create_task(shared.run_async(hold))
+    await entered.wait()
+    with pytest.raises(DependencyError) as error:
+        await shared.run_async(lambda: asyncio.sleep(0, result="queued"))
+    assert error.value.code is DependencyErrorCode.CONCURRENCY_EXCEEDED
+    assert await other.run_async(lambda: asyncio.sleep(0, result="other")) == "other"
+    release.set()
+    assert await task == "held"
+
+
+@pytest.mark.asyncio
+async def test_finish_with_defers_cleanup_without_waiting_for_a_late_thread():
+    runner = CallRunner(ExecutionPolicy(timeout_seconds=0.05, blocking_max_workers=1))
+    started = threading.Event()
+    release = threading.Event()
+    cleanup = asyncio.Event()
+
+    def blocked():
+        started.set()
+        release.wait(5)
+        return "finished"
+
+    call = asyncio.create_task(runner.run_blocking(blocked))
+    await asyncio.to_thread(started.wait, 2)
+    with pytest.raises(DependencyError):
+        await call
+    assert runner.active == 1
+
+    async def finalize():
+        cleanup.set()
+
+    await asyncio.wait_for(runner.finish_with(finalize), timeout=0.2)
+    assert not cleanup.is_set()
+    release.set()
+    await asyncio.wait_for(cleanup.wait(), 2)
+    await asyncio.wait_for(runner.aclose(), 2)
+    assert runner.active == 0

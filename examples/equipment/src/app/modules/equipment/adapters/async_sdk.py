@@ -19,6 +19,9 @@ class AsyncSdkEquipmentGateway:
         return None
 
     async def close(self) -> None:
+        await self._runner.finish_with(self._close_now)
+
+    async def _close_now(self) -> None:
         await self._runner.aclose()
 
     async def get_status(self, workshop_id: str, device_id: str) -> DeviceStatus:

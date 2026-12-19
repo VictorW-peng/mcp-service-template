@@ -16,27 +16,25 @@ def test_blocking_executor_validates_bounds():
 
 def test_blocking_executor_never_starts_more_than_its_worker_limit():
     executor = BlockingExecutor(2)
-    lock = threading.Lock()
+    condition = threading.Condition()
     running = 0
     peak = 0
     release = threading.Event()
-    started = threading.Event()
 
     def work():
         nonlocal running, peak
-        with lock:
+        with condition:
             running += 1
             peak = max(peak, running)
-            started.set()
+            condition.notify_all()
         release.wait(5)
-        with lock:
+        with condition:
             running -= 1
 
     futures = [executor.submit(work) for _ in range(5)]
-    assert started.wait(2)
-    # Give any accidental extra worker time to start, then observe the limit.
-    threading.Event().wait(0.05)
-    assert peak == 2
+    with condition:
+        assert condition.wait_for(lambda: running == 2, timeout=2)
+        assert peak == 2
     assert executor.pending == 5
     release.set()
     for future in futures:

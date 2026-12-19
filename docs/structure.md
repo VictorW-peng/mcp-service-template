@@ -82,6 +82,6 @@ application = BusinessApp(modules=(stock,), register_shared_resources=shared)
 
 `ToolRegistry.tool(..., strict_input=True)` 会在注册时读取该工具的公开输入定义，将顶层 `inputSchema.additionalProperties` 设为 `false`，并在 SDK 预处理前拒绝非对象、额外顶层字段和非原始字符串字段，只返回安全的 `Invalid tool arguments`。缺字段、空白和字段约束仍由同源 Pydantic 校验处理；未选择严格输入的工具行为不变。
 
-`MCP_SHUTDOWN_TIMEOUT_SECONDS` 是应用关闭阶段所有业务资源共享的等待预算：就绪先撤销，停止新准入并唤醒排队，再按同一绝对截止时间等待在途调用，预算耗尽时取消可取消的异步任务；退出 MCP 会话管理器后 `AppResources.close()` 仍按逆序释放，单项失败不阻断。同步线程晚结束前继续占用名额，资源的 `close()` 应等待 runner 空闲后再释放客户端。Linux `start.sh` 把它传给 `--timeout-graceful-shutdown`，并在 `.runtime/<project>.wait-seconds` 记录外层等待窗口；Windows 把同一预算写入启动记录并传给 worker 的 Job Object 等待逻辑。
+`MCP_SHUTDOWN_TIMEOUT_SECONDS` 是应用关闭阶段所有业务资源共享的等待预算：就绪先撤销，停止新准入并唤醒排队，再按同一绝对截止时间等待在途调用，预算耗尽时取消可取消的异步任务；退出 MCP 会话管理器后 `AppResources.close()` 仍按逆序释放，单项失败不阻断。同步线程晚结束前继续占用名额；资源的 `close()` 应通过 `await runner.finish_with(finalizer)` 在活动调用结束时延迟释放客户端，而不是阻塞整个逆序关闭流程。Linux `start.sh` 把它传给 `--timeout-graceful-shutdown`，并在 `.runtime/<project>.wait-seconds` 记录外层等待窗口；Windows 把同一预算写入启动记录并传给 worker 的 Job Object 等待逻辑。
 
 设备巡检示例位于根级 [`examples/equipment/`](../examples/equipment/README.md)，默认不注册、不进入发布包。它演示四种数据源共享同一 `EquipmentGateway` 接口、同一个 Service 与工具契约，以及严格输入、归属复核、受控查询和模拟数据环境隔离；验证入口为 `python examples/equipment/verify.py`。

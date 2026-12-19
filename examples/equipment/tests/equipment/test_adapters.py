@@ -1,3 +1,5 @@
+import asyncio
+import time
 import httpx
 import pytest
 
@@ -110,7 +112,7 @@ async def test_http_sends_bound_parameters_to_fixed_paths_and_maps_statuses():
 @pytest.mark.parametrize(
     "status, expected_code, expected_state",
     [
-        (403, DependencyErrorCode.DEPENDENCY_REJECTED, ExecutionState.REJECTED),
+        (403, DependencyErrorCode.DEPENDENCY_UNAVAILABLE, ExecutionState.UNKNOWN),
         (500, DependencyErrorCode.DEPENDENCY_UNAVAILABLE, ExecutionState.UNKNOWN),
         (302, DependencyErrorCode.DEPENDENCY_INVALID_RESPONSE, ExecutionState.UNKNOWN),
     ],
@@ -131,6 +133,28 @@ async def test_http_statuses_are_classified_safely(status, expected_code, expect
         assert error.value.code is expected_code
         assert error.value.execution_state is expected_state
         assert "secret-upstream-payload" not in str(error.value)
+    finally:
+        await gateway.close()
+
+
+
+
+@pytest.mark.asyncio
+async def test_http_rejection_requires_a_business_protocol_confirmation():
+    client = HttpClient(
+        "https://upstream.test/",
+        policy=ExecutionPolicy(),
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(403, json={"outcome": "rejected"})
+        ),
+    )
+    gateway = HttpEquipmentGateway(client)
+    await gateway.start()
+    try:
+        with pytest.raises(DependencyError) as error:
+            await gateway.get_status("W01", "A08")
+        assert error.value.code is DependencyErrorCode.DEPENDENCY_REJECTED
+        assert error.value.execution_state is ExecutionState.REJECTED
     finally:
         await gateway.close()
 
@@ -292,3 +316,26 @@ async def test_query_stops_reading_when_the_limit_is_reached():
     page = await gateway.get_alarms("W01", "A08", 1)
     assert len(page.items) == 1 and page.has_more is True
     assert source.calls == 1
+
+
+class SlowSyncQuerySource:
+    def get_status(self, workshop_id, device_id):
+        time.sleep(0.15)
+        return mock_data.status_payload(workshop_id, device_id)
+
+    def get_alarms_page(self, workshop_id, device_id, cursor, page_size):
+        return {"items": [], "has_more": False}
+
+
+@pytest.mark.asyncio
+async def test_query_source_runs_in_the_blocking_executor_not_the_event_loop():
+    gateway = QueryEquipmentGateway(SlowSyncQuerySource(), CallRunner(ExecutionPolicy(), "slow-query"))
+
+    async def heartbeat():
+        await asyncio.sleep(0.01)
+        return "beat"
+
+    task = asyncio.create_task(gateway.get_status("W01", "A08"))
+    assert await asyncio.wait_for(heartbeat(), 0.05) == "beat"
+    assert not task.done()
+    assert (await task).status == "主轴温度异常"
