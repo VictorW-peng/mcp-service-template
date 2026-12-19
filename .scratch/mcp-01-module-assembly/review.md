@@ -3,12 +3,12 @@
 ## 评审摘要
 
 - 当前轮次　1 / 3（另有用户授权追加轮次 0；第 1 轮后证据核对，不计轮）
-- 本次操作　用户决定记录（本轮跳过 A2 Windows 验收）
-- 评审结论　正式评审通过（适用版本：`feature/mcp-01-module-assembly` → `28743e2`）
+- 本次操作　第 1 轮后 A2 Windows 原生入口证据核对（不计轮）
+- 评审结论　正式评审通过（适用版本：`feature/mcp-01-module-assembly` → `7fc498a`）
 - 未解决阻塞项　0
 - 非阻塞建议　0（R01 已复验关闭）
-- 必要验收　10 / 11 通过；1 项经用户明确取消（A2 的 Windows 原生入口验证，用户确认本轮跳过）；无失败项
-- 下一步　本轮评审结束。Windows 原生入口验证作为平台专项留到有 Windows 环境时再补；可进入 `/doc-sync` 收尾
+- 必要验收　11 / 11 通过；无失败项（原「A2 Windows 经用户明确取消」的记录已由下节 Windows 证据补齐）
+- 下一步　本轮评审结束。A2 的 Windows 原生入口证据已补齐；可进入 `/doc-sync` 收尾
 
 ## 问题记录
 
@@ -41,6 +41,14 @@
 - 用户 2026-12-19 确认本轮跳过 A2 的 Windows 原生入口验证，并指示将该项记录在案；按「经用户明确取消的处理」记为取消项，不记为通过证据
 - 影响　必要验收 10 / 11 通过，A2 Windows 验收 1 项经用户明确取消，无未解决阻塞项；按 sdd-review 结论 4 判为「正式评审通过」
 - 适用范围　本轮结论适用于 596a0b4 + 工作区 `tests/test_config.py`；Windows 原生入口验证留作后续平台专项，有 Windows 环境时再补
+- 补齐　后续已取得 A2 Windows 原生入口证据（见下一节），该项现为通过；必要验收 11 / 11
+
+### 第 1 轮后 · A2 Windows 原生入口证据核对（不计轮）
+
+- 比较基准与交付版本　`feature/mcp-01-module-assembly` 的 `7fc498a`；以该提交的 `git archive` 解压到 Windows 11 ARM64 虚拟机 `WIN11ARM64` 的 `C:\mcp01`，经 macOS Windows App 远程桌面操作，使用管理员 Windows PowerShell 5.1
+- 检查范围与证据　`windows/install.ps1` 成功（使用 CPython 3.13.17；`Windows Python dependencies installed from uv.lock.`）；`windows/verify.ps1` 先通过 `windows/tests/control.tests.ps1` 的 25 项 Windows 生命周期/清理契约（`Windows lifecycle/cleanup contracts: 25 passed.`），Ruff `All checks passed!`，pytest 结果为 `102 passed, 1 skipped, 1 warning in 10.56s`。`windows/start.ps1 local` 输出 `Windows service ready: http://127.0.0.1:18082; logs: .runtime/windows/`；GET `/health/readiness` 返回 HTTP 200 和 `{"status":"ready","modules":["demo"],"capabilities":{"nacos":"disabled"}}`。`windows/restart.ps1 local` 先停止旧实例（`Windows service stopped; logs retained.`）再就绪，重启后再探测仍为 200 和同一响应；`windows/stop.ps1` 正常停止并输出 `Windows service stopped; logs retained.`
+- 环境说明　该虚拟机是 Windows 11 ARM64。先用 `uv python install 3.13` 安装 arm64 CPython 3.13.18 时，`windows/install.ps1` 在 grpcio 1.86.0 因无 win-arm64 wheel、且缺少 MSVC 构建工具而失败；这是上游依赖的架构限制，不是本提交代码问题。改用官方 Python 3.13.17 amd64 安装包（Windows ARM64 的 x64 兼容层）并删除 arm64 venv 后，重跑 `windows/install.ps1` 及上述 verify/lifecycle 均成功。`windows/verify.ps1` 首次运行曾停在 pytest 输出 102 个通过点和 1 个跳过点之后、未打印摘要；终止该进程后在新的管理员终端重跑同一脚本，完整通过，未再复现。
+- 结论与依据　A2 的 Windows 原生入口部分通过，与既有 Linux 原生入口证据合并后 A2 通过；必要验收 11 / 11 通过，无未解决阻塞项。评审结论更新为「正式评审通过」。
 
 ## 实施方修复记录
 
