@@ -100,6 +100,24 @@ def test_config_errors_are_safe_and_locatable(tmp_path, replacement):
     assert "SECRET" not in str(error.value)
 
 
+@pytest.mark.parametrize("environment", ["local", "test", "production"])
+def test_duplicate_environment_key_is_rejected(tmp_path, environment):
+    from pathlib import Path
+    from shutil import copyfile
+
+    root = Path(__file__).resolve().parents[1]
+    for name in ("local", "test", "production"):
+        copyfile(root / f".env.{name}", tmp_path / f".env.{name}")
+    path = tmp_path / f".env.{environment}"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    index = next(i for i, line in enumerate(lines) if line.startswith("SERVER_PORT="))
+    lines.insert(index + 1, "SERVER_PORT=19000")
+    path.write_text("\n".join(lines), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate SERVER_PORT") as error:
+        standard_files(tmp_path, configuration_keys(application))
+    assert str(error.value) == f".env.{environment}: duplicate SERVER_PORT"
+
+
 def test_file_environment_must_match_even_with_process_override(tmp_path, monkeypatch):
     monkeypatch.setattr("app.core.config.SERVICE_ROOT", tmp_path)
     monkeypatch.setenv("APP_ENV", "local")
