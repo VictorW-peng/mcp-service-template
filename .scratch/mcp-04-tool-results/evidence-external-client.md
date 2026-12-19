@@ -27,8 +27,8 @@
 
 - 2.3.0 客户端成功连接并协商协议 `2025-11-25`；`server_info.name=equipment`。
 - `list_tools` 返回 2 个工具：`status`、`alarms`；两个输入 Schema 的 `additionalProperties=false`；`alarms` 的 outputSchema 包含 `items/count/total/truncated/truncation_reason/result_meta`。
-- `status`（W01/A08）：`is_error=false`、`content=[]`（content_length 0）、直接读 `structured_content["status"] == "主轴温度异常"`，`request_id=c2dba9ac3768402989c2b3cfd39d8eae`。
-- `alarms`（W01/A08）：`is_error=false`、`content=[]`、`count=4`、`total=4`、`truncated=false`，首条 `alarm_code=TEMP_001`，`request_id=2bf5daf962a5481d8411e5d5ebdfe0b2`。
+- `status`（W01/A08）：`is_error=false`、`content=[]`（content_length 0）、直接读 `structured_content["status"] == "主轴温度异常"`，`request_id=271b3be7cdf742d19f0465918bc81689`。
+- `alarms`（W01/A08）：`is_error=false`、`content=[]`、`count=4`、`total=4`、`truncated=false`，首条 `alarm_code=TEMP_001`，`request_id=ea4d2d8275f2494fbe35fbe64af8a8cb`。
 - `alarms`（W01/B09）：`is_error=false`、`content=[]`、`items=[]`、`count=0`、`total=0`、`truncated=false`。
 - 成功响应均直接按 `structured_content` 读取，未用文本回退。
 
@@ -38,8 +38,8 @@
 
 | 调用 | is_error | structured_content | code | execution_state | business_code |
 | --- | --- | --- | --- | --- | --- |
-| `alarms` 缺参数 | true | null | `INVALID_ARGUMENT` | `not_sent` | null（request_id `08409c63d8d14876b7f37f09a719accf`） |
-| `alarms` W02/A08 | true | null | `ACCESS_DENIED` | `not_sent` | null（request_id `d96c54300958490bb22bcd6b60eb998b`） |
+| `alarms` 缺参数 | true | null | `INVALID_ARGUMENT` | `not_sent` | null（request_id `b45ea4cc77774a7ea73a15433279aaaa`） |
+| `alarms` W02/A08 | true | null | `ACCESS_DENIED` | `not_sent` | null（request_id `908a9cca22f94f72b8c825becca002b0`） |
 
 元数据均为 `_meta["app/tool_error"]` 的完整四键集合 `code/execution_state/request_id/business_code`，且 `content` 只有一个安全文本块。`request_id` 不等于 HTTP 请求标识。
 
