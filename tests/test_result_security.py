@@ -6,6 +6,7 @@ import pytest
 from app.core.application import create_app
 from app.core.config import Settings
 from app.extensions import BusinessApp
+from app.core.results.models import ResultMeta
 from tests.support.protocol import running_server
 
 
@@ -38,6 +39,7 @@ async def test_invalid_argument_and_internal_error_do_not_echo_input_markers(mcp
     class Answer(BaseModel):
         model_config = ConfigDict(extra="forbid")
         value: str = Field(description="value")
+        result_meta: ResultMeta
 
     def register(tools, context):
         @tools.tool(

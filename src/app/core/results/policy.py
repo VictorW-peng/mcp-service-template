@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+import inspect
 from typing import Any
 
 from app.core.execution.query import QueryLimits
@@ -56,5 +57,19 @@ class ToolResultPolicy:
             validate_max_output_bytes("max_output_bytes", self.max_output_bytes)
         if self.output_policy is not None and not isinstance(self.output_policy, OutputPolicy):
             raise ValueError("output_policy must be an OutputPolicy value")
-        if self.summary_builder is not None and not callable(self.summary_builder):
-            raise ValueError("summary_builder must be callable")
+        if self.output_policy is not None:
+            try:
+                inspect.signature(self.output_policy.apply).bind(None, None)
+            except (TypeError, ValueError):
+                raise ValueError("output_policy.apply must accept (result, context)") from None
+        if self.summary_builder is not None:
+            if not callable(self.summary_builder):
+                raise ValueError("summary_builder must be callable")
+            if inspect.iscoroutinefunction(self.summary_builder) or inspect.iscoroutinefunction(
+                getattr(self.summary_builder, "__call__", None)
+            ):
+                raise ValueError("summary_builder must be a synchronous pure function")
+            try:
+                inspect.signature(self.summary_builder).bind(None)
+            except (TypeError, ValueError):
+                raise ValueError("summary_builder must accept exactly one argument") from None

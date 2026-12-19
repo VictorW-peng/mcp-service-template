@@ -1,5 +1,6 @@
 
 from datetime import datetime
+import asyncio
 
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
@@ -8,7 +9,14 @@ from app.core import request_context
 from app.core.execution.errors import DependencyError, DependencyErrorCode, ExecutionState
 from app.core.execution.query import QueryLimits
 from app.core.results.errors import BusinessError, PublicErrorCode, ToolFailure
-from app.core.results.models import ListResult, ResultSource, TruncationReason, build_result_meta
+from app.core.results.models import (
+    ListResult,
+    PageInfo,
+    ResultMeta,
+    ResultSource,
+    TruncationReason,
+    build_result_meta,
+)
 from app.core.results.output import OutputContext, OutputPolicy
 from app.core.results.policy import ResultPolicy, ToolResultPolicy
 from app.core.results.processor import bind_result_call, build_result_processor
@@ -27,6 +35,7 @@ class Items(ListResult[Item]):
 class Single(BaseModel):
     model_config = ConfigDict(extra="forbid")
     value: str
+    result_meta: ResultMeta
 
 
 def make_meta(sources=None):
@@ -35,6 +44,10 @@ def make_meta(sources=None):
         data_time=None,
         source_ref=None,
     )
+
+
+def single(value: str) -> Single:
+    return Single(value=value, result_meta=make_meta())
 
 
 def items_result(items, *, total=None, truncated=False, reason=None, meta=None):
@@ -61,10 +74,11 @@ def processor_for(model, policy=None, *, max_bytes=65536, fields=("name",)):
 def test_processor_returns_empty_content_and_structured_public_fields():
     processor = processor_for(Single, fields=("value",))
     with bind_result_call("request-1"):
-        result = processor.process(Single(value="ok"))
+        result = processor.process(single("ok"))
     assert result.isError is False
     assert result.content == []
-    assert result.structuredContent == {"value": "ok"}
+    assert result.structuredContent["value"] == "ok"
+    assert result.structuredContent["result_meta"]["request_id"] == "request-1"
     assert result.structuredContent is not None
     assert result.structuredContent["value"] == "ok"
 
@@ -159,12 +173,12 @@ def test_output_policy_gets_only_trusted_context_and_can_be_denied():
     processor = processor_for(Single, policy=policy, fields=("value",))
     with bind_result_call("request-9"):
         with pytest.raises(ToolFailure) as denied:
-            processor.process(Single(value="ok"))
+            processor.process(single("ok"))
     assert denied.value.code is PublicErrorCode.ACCESS_DENIED
     token = request_context.result_scope.set({"tier": "reader"})
     try:
         with bind_result_call("request-10"):
-            result = processor.process(Single(value="ok"))
+            result = processor.process(single("ok"))
     finally:
         request_context.result_scope.reset(token)
     assert result.structuredContent["value"] == "x"
@@ -268,9 +282,92 @@ def test_naive_datetime_anywhere_in_public_output_is_rejected():
     class Timed(BaseModel):
         model_config = ConfigDict(extra="forbid")
         when: datetime
+        result_meta: ResultMeta
 
     with bind_result_call("request-16"):
         processor = processor_for(Timed)
         with pytest.raises(ToolFailure) as error:
-            processor.process(Timed(when=datetime(2026, 12, 19, 12, 0)))
+            processor.process(
+                Timed(when=datetime(2026, 12, 19, 12, 0), result_meta=make_meta())
+            )
     assert error.value.code is PublicErrorCode.INTERNAL_ERROR
+
+
+class PagedItems(ListResult[Item]):
+    page_info: PageInfo | None = None
+
+
+def paged_result() -> PagedItems:
+    return PagedItems(
+        items=[Item(name="x" * 10) for _ in range(4)],
+        count=4,
+        total=4,
+        truncated=False,
+        truncation_reason=None,
+        result_meta=make_meta(),
+        page_info=PageInfo(has_next=False),
+    )
+
+
+def test_row_limit_invalidates_page_cursor_and_secondary_size_trim_keeps_size_reason():
+    from app.core.results.limits import result_size
+
+    policy = ToolResultPolicy(query_limits=QueryLimits(3, "truncate"))
+    with bind_result_call("request-17"):
+        first = processor_for(PagedItems, policy=policy).process(paged_result())
+    assert first.structuredContent["count"] == 3
+    assert first.structuredContent["truncation_reason"] == "row_limit"
+    assert first.structuredContent["page_info"] == {"has_next": True, "next_cursor": None}
+
+    with bind_result_call("request-18"):
+        second = processor_for(
+            PagedItems, policy=policy, max_bytes=result_size(first) - 1
+        ).process(paged_result())
+    assert second.structuredContent["truncated"] is True
+    assert second.structuredContent["truncation_reason"] == "size_limit"
+    assert second.structuredContent["count"] < 3
+    assert second.structuredContent["total"] == 4
+    assert second.structuredContent["page_info"]["next_cursor"] is None
+
+
+def test_thousand_record_near_megabyte_result_is_measured_without_quadratic_work():
+    import time
+
+    with bind_result_call("request-19"):
+        built = items_result([Item(name="x" * 960) for _ in range(1000)])
+        processor = processor_for(
+            Items,
+            policy=ToolResultPolicy(query_limits=QueryLimits(1000, "truncate")),
+            max_bytes=1048576,
+        )
+        started = time.perf_counter()
+        result = processor.process(built)
+        elapsed = time.perf_counter() - started
+    assert result.structuredContent["count"] == 1000
+    assert elapsed < 10
+
+
+class ScopeValue(OutputPolicy):
+    def apply(self, result, context: OutputContext):
+        tier = context.scope["tier"] if context.scope else "none"
+        return result.model_copy(update={"value": tier})
+
+
+def test_concurrent_calls_keep_their_own_scope_context():
+    processor = processor_for(
+        Single, policy=ToolResultPolicy(output_policy=ScopeValue()), fields=("value",)
+    )
+
+    async def call(tier: str) -> str:
+        token = request_context.result_scope.set({"tier": tier})
+        try:
+            with bind_result_call(f"request-{tier}"):
+                await asyncio.sleep(0)
+                return processor.process(single("ok")).structuredContent["value"]
+        finally:
+            request_context.result_scope.reset(token)
+
+    async def run():
+        return await asyncio.gather(call("a"), call("b"), call("c"))
+
+    assert asyncio.run(run()) == ["a", "b", "c"]

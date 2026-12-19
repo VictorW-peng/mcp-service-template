@@ -6,8 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-import json
-from typing import Any
+from typing import Any, Literal
 
 from jsonschema import Draft202012Validator
 from mcp.types import CallToolResult, TextContent
@@ -28,6 +27,7 @@ from app.core.results.errors import (
     output_too_large_failure,
 )
 from app.core.results.limits import (
+    canonical_json,
     longest_fitting_prefix,
     rebuild_list_result,
     result_size,
@@ -50,7 +50,12 @@ class ResultCallState:
     """Call-local phase state. Never shared between concurrent invocations."""
 
     request_id: str
-    phase: str = "input"
+    # Existing transport correlation value, kept only for internal tracing. It is
+    # never used as the public identity and never accepted from tool arguments.
+    http_request_id: str | None = None
+    phase: Literal["strict_input", "sdk_input", "business", "output", "delivery"] = (
+        "strict_input"
+    )
 
 
 _CALL_STATE: ContextVar[ResultCallState | None] = ContextVar(
@@ -59,10 +64,12 @@ _CALL_STATE: ContextVar[ResultCallState | None] = ContextVar(
 
 
 @contextmanager
-def bind_result_call(request_id: str) -> Iterator[ResultCallState]:
+def bind_result_call(
+    request_id: str, http_request_id: str | None = None
+) -> Iterator[ResultCallState]:
     """Bind both public identity and phase state for exactly one invocation."""
     with request_context.result_call(request_id):
-        state = ResultCallState(request_id=request_id)
+        state = ResultCallState(request_id=request_id, http_request_id=http_request_id)
         token = _CALL_STATE.set(state)
         try:
             yield state
@@ -135,7 +142,7 @@ class ResultProcessor:
             if not isinstance(state, ExecutionState):
                 state = ExecutionState.UNKNOWN
             return capability_unavailable_failure(state)
-        if phase == "input":
+        if phase in ("strict_input", "sdk_input"):
             return self.input_failure()
         if isinstance(error, TimeoutError):
             return ToolFailure(
@@ -143,6 +150,8 @@ class ResultProcessor:
                 "依赖调用超时，无法确认上游执行结果。执行结果未知，请勿自动重试。",
                 ExecutionState.UNKNOWN,
             )
+        if phase in ("output", "delivery"):
+            return internal_failure(ExecutionState.COMPLETED)
         return internal_failure()
 
     # ------------------------------------------------------------------ success
@@ -180,7 +189,7 @@ class ResultProcessor:
             # serialize_as_any exposes fields added by an unregistered subclass instead
             # of silently serializing only the declared parent schema.
             raw = source.model_dump(mode="json", by_alias=True, serialize_as_any=True)
-            text = json.dumps(raw, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            text = canonical_json(raw)
         except Exception:
             raise internal_failure(ExecutionState.COMPLETED) from None
         if list(self._validator.iter_errors(raw)):

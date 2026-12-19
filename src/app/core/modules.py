@@ -3,6 +3,7 @@
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+import inspect
 from typing import Any, Generic, TypeVar
 
 from mcp.server.fastmcp import FastMCP
@@ -118,7 +119,14 @@ def assemble(
             raise ValueError(f"{name}.result_max_bytes must be callable")
         module_results = result_policy
         if module.result_max_bytes is not None:
-            override = module.result_max_bytes(configs[name])
+            if inspect.iscoroutinefunction(module.result_max_bytes):
+                raise ValueError(f"{name}.result_max_bytes must be synchronous")
+            try:
+                override = module.result_max_bytes(configs[name])
+            except TypeError:
+                raise ValueError(
+                    f"{name}.result_max_bytes must accept the module settings"
+                ) from None
             if override is not None:
                 module_results = result_policy.with_overrides(max_output_bytes=override)
         if module.register_resources:

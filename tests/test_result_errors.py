@@ -50,6 +50,17 @@ def test_unknown_execution_state_is_visible_in_the_safe_message():
     assert "未知" in failure.public_message and "重试" in failure.public_message
 
 
+def test_unknown_state_always_adds_the_no_automatic_retry_warning():
+    failure = dependency_failure(
+        DependencyError(
+            DependencyErrorCode.DEPENDENCY_TIMEOUT,
+            ExecutionState.UNKNOWN,
+            "结果未知。",
+        )
+    )
+    assert "请勿自动重试" in failure.public_message
+
+
 def test_overlong_dependency_message_uses_the_public_default_instead_of_raw_text():
     failure = dependency_failure(
         DependencyError(DependencyErrorCode.DEPENDENCY_REJECTED, ExecutionState.UNKNOWN, "x" * 500)

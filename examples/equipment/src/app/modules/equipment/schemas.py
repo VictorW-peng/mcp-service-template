@@ -78,7 +78,21 @@ class Alarm(BaseModel):
 
 
 class AlarmResult(ListResult[Alarm]):
-    """Named public list result for the equipment alarm query."""
+    """Named public list result for the equipment alarm query.
+
+    The descriptions of fields inherited from ListResult keep the original 1.2
+    wording because a definition-version upgrade must not rewrite existing field
+    documentation.
+    """
+
+    items: list[Alarm] = Field(
+        description="本次实际返回的告警，按发生时间倒序、唯一键升序排列。"
+    )
+    count: int = Field(
+        ge=0,
+        description="本次实际返回的告警数，单位条，等于 items 的长度。",
+    )
+    truncated: bool = Field(description="是否还有未交付的告警；true 表示结果被截断。")
 
 
 class AlarmRecord(BaseModel):

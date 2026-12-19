@@ -2,6 +2,7 @@ from datetime import timezone
 
 import pytest
 
+from app.core.results.models import ResultMeta
 from app.core.results.output import (
     OutputContext,
     check_timezone_aware_times,
@@ -48,6 +49,7 @@ def test_validate_public_model_accepts_nested_closed_models_and_rejects_any():
     class Parent(BaseModel):
         model_config = ConfigDict(extra="forbid")
         children: list[Child]
+        result_meta: ResultMeta
 
     class Bad(BaseModel):
         model_config = ConfigDict(extra="forbid")

@@ -20,6 +20,8 @@ from uuid import UUID
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel
 
+from app.core.results.models import ResultMeta
+
 _SCALAR_TYPES = (str, int, float, bool, datetime, date, time, UUID, Decimal)
 
 
@@ -121,6 +123,11 @@ def validate_public_model(model: type[BaseModel]) -> None:
     if not (isinstance(model, type) and issubclass(model, BaseModel)):
         raise ValueError("result-enabled tool must declare a named Pydantic return model")
     _check_model(model, model.__name__, set())
+    meta_field = model.model_fields.get("result_meta")
+    if meta_field is None or meta_field.annotation is not ResultMeta:
+        raise ValueError(
+            "result-enabled public model must declare result_meta: ResultMeta at top level"
+        )
 
 
 def validated_schema(model: type[BaseModel]) -> dict[str, Any]:

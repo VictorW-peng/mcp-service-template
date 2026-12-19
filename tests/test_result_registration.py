@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.application import create_app
 from app.core.config import Settings, build_result_policy
 from app.core.execution.query import QueryLimits
+from app.core.results.models import ResultMeta
 from app.core.results.policy import ToolResultPolicy
 from app.extensions import (
     BusinessApp,
@@ -19,6 +20,7 @@ from app.extensions import (
 class Answer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     value: str = Field(description="value")
+    result_meta: ResultMeta
 
 
 class Answers(ListResult[Answer]):
@@ -75,6 +77,15 @@ def test_result_enabled_tool_requires_structured_output_true():
 def test_result_enabled_tool_requires_a_named_pydantic_model(annotation):
     with pytest.raises(ValueError):
         tool_with(ToolResultPolicy(), return_annotation=annotation)
+
+
+def test_result_enabled_public_model_must_declare_top_level_result_meta():
+    class NoMeta(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        value: str = Field(description="value")
+
+    with pytest.raises(ValueError, match="result_meta"):
+        tool_with(ToolResultPolicy(), return_annotation=NoMeta)
 
 
 @pytest.mark.parametrize("model", [OpenAnswer, DictAnswer, AnyAnswer])

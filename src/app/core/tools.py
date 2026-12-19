@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import wraps
 import inspect
+import logging
 from uuid import uuid4
 
 from mcp.server.fastmcp import FastMCP
@@ -13,6 +14,7 @@ from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 
 from app.core.resources import CapabilityUnavailableError
+from app.core.request_context import request_id as transport_request_id
 from app.core.results.output import return_model_for
 from app.core.results.policy import ResultPolicy, ToolResultPolicy
 from app.core.results.processor import (
@@ -80,10 +82,17 @@ class ServiceMCP(FastMCP):
             return await self._call_legacy_tool(name, arguments)
 
         public_request_id = uuid4().hex
-        with bind_result_call(public_request_id) as state:
+        with bind_result_call(public_request_id, transport_request_id.get()) as state:
+            logging.getLogger("app.result_tools").debug(
+                "result call name=%s request_id=%s http_request_id=%s",
+                name,
+                public_request_id,
+                state.http_request_id,
+            )
             spec = self._strict_inputs.get(name)
             if spec is not None and not self._strict_arguments_ok(arguments, spec):
                 return ResultProcessor.error_result(processor.input_failure(), public_request_id)
+            state.phase = "sdk_input"
             try:
                 return await super().call_tool(name, arguments)
             except ToolError as exc:
@@ -168,7 +177,11 @@ class ToolRegistry:
                 state = current_result_call()
                 state.phase = "business"
                 try:
-                    return processor.process(await fn(*args, **kwargs))
+                    value = await fn(*args, **kwargs)
+                    state.phase = "output"
+                    result = processor.process(value)
+                    state.phase = "delivery"
+                    return result
                 except Exception as exc:
                     raise processor.classify(exc, phase=state.phase) from None
 
@@ -179,7 +192,11 @@ class ToolRegistry:
             state = current_result_call()
             state.phase = "business"
             try:
-                return processor.process(fn(*args, **kwargs))
+                value = fn(*args, **kwargs)
+                state.phase = "output"
+                result = processor.process(value)
+                state.phase = "delivery"
+                return result
             except Exception as exc:
                 raise processor.classify(exc, phase=state.phase) from None
 

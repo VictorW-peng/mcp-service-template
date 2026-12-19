@@ -91,8 +91,16 @@ class ToolFailure(Exception):
 
 
 def _state_aware_message(message: str, state: ExecutionState) -> str:
-    if state is ExecutionState.UNKNOWN and "未知" not in message:
-        message = message.rstrip("。") + "。执行结果未知，请勿自动重试。"
+    if state is ExecutionState.UNKNOWN:
+        message = message.rstrip("。")
+        additions = []
+        if "未知" not in message:
+            additions.append("执行结果未知")
+        if "请勿自动重试" not in message:
+            additions.append("请勿自动重试")
+        if additions:
+            message += "。" + "，".join(additions)
+        message += "。"
     return message
 
 

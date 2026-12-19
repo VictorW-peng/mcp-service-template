@@ -2,6 +2,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from app.core.execution.query import QueryLimits
+from app.core.results.models import ResultMeta
 from app.core.results.policy import (
     DEFAULT_MAX_OUTPUT_BYTES,
     HARD_MAX_OUTPUT_BYTES,
@@ -20,6 +21,7 @@ class Narrower(OutputPolicy):
 class Question(BaseModel):
     model_config = ConfigDict(extra="forbid")
     value: str
+    result_meta: ResultMeta
 
 
 class Answers(Question):
@@ -89,6 +91,30 @@ def test_tool_result_policy_accepts_declared_callbacks():
         summary_builder=lambda result: "summary",
     )
     assert policy.max_output_bytes == 100
+
+
+def test_tool_result_policy_rejects_async_or_wrong_arity_summary_builders():
+    async def asynchronous(result):
+        return "summary"
+
+    def no_arguments():
+        return "summary"
+
+    with pytest.raises(ValueError, match="synchronous"):
+        ToolResultPolicy(summary_builder=asynchronous)
+    with pytest.raises(ValueError, match="exactly one argument"):
+        ToolResultPolicy(summary_builder=no_arguments)
+    with pytest.raises(ValueError, match="exactly one argument"):
+        ToolResultPolicy(summary_builder=lambda: "summary")
+
+
+def test_tool_result_policy_rejects_an_incompatible_output_policy_signature():
+    class WrongSignature(OutputPolicy):
+        def apply(self, result):
+            return result
+
+    with pytest.raises(ValueError, match="output_policy.apply"):
+        ToolResultPolicy(output_policy=WrongSignature())
 
 
 def test_build_result_processor_rejects_query_limits_for_a_normal_model():

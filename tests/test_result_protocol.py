@@ -205,3 +205,25 @@ async def test_application_max_output_bytes_is_a_real_limit(mcp_client):
     assert result.meta["app/tool_error"]["code"] == "OUTPUT_TOO_LARGE"
     assert result.meta["app/tool_error"]["execution_state"] == "completed"
     assert result.structuredContent is None
+
+
+@pytest.mark.asyncio
+async def test_result_tool_cancellation_propagates_and_cleans_the_call_context():
+    from app.core import request_context
+
+    def register(tools, context):
+        @tools.tool(
+            name="cancelled", metadata=ToolMetadata(read_only=True),
+            structured_output=True, result=ToolResultPolicy(),
+        )
+        async def cancelled(value: str) -> Answer:
+            """Cancel in the business phase."""
+            raise asyncio.CancelledError()
+
+    app = create_app(
+        Settings(security_bearer_token="protocol-test-token", nacos_enabled=False),
+        business=BusinessApp((ModuleDefinition("cancel", register),)),
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await app.state.mcp.call_tool("cancelled", {"value": "x"})
+    assert request_context.public_request_id.get() is None

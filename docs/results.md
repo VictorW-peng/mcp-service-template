@@ -35,7 +35,7 @@ async def alarms(workshop_id: str) -> AlarmResult:
 
 成功响应的 `isError=false`，`content` 通常为空数组，业务正文只在 `structuredContent`；只有显式提供 `summary_builder` 且摘要没有让结果超限时才在 `content` 放一个文本块。成功结果显示顶层业务字段和 `result_meta`（不是嵌套在 `data` 或 `success` 里）。
 
-公共对象均要求 `extra="forbid"`；数组条目、嵌套模型及经过别名或自定义序列化后的实际值也必须符合声明的 `outputSchema`。未声明字段、任意字典或未受控类型会在装配或交付前被拒绝。`app.extensions` 导出的 11 个公开对象为：`ResultSource`、`ResultMeta`、`build_result_meta`、`ListResult`、`PageInfo`、`TruncationReason`、`ResultPolicy`、`ToolResultPolicy`、`BusinessError`、`OutputPolicy`、`OutputContext`。
+公共对象均要求 `extra="forbid"`；顶层返回模型还必须声明 `result_meta: ResultMeta`（`ListResult` 已继承），没有它的模型在装配时被拒绝。数组条目、嵌套模型及经过别名或自定义序列化后的实际值也必须符合声明的 `outputSchema`。未声明字段、任意字典或未受控类型会在装配或交付前被拒绝。`summary_builder` 必须是可接受一个位置参数的同步可调用对象，`output_policy.apply` 必须能接受 `(result, context)`；装配阶段会校验签名。`app.extensions` 导出的 11 个公开对象为：`ResultSource`、`ResultMeta`、`build_result_meta`、`ListResult`、`PageInfo`、`TruncationReason`、`ResultPolicy`、`ToolResultPolicy`、`BusinessError`、`OutputPolicy`、`OutputContext`。
 
 ### 来源、时间与公开标识
 
@@ -48,6 +48,8 @@ async def alarms(workshop_id: str) -> AlarmResult:
 | `result_meta.source_ref` | 业务审核过的可选公开引用，未知为 null；禁止内部主键、签名地址和凭据。 |
 
 `build_result_meta(*, sources, data_time, source_ref=None)` 从当前调用上下文读 `request_id` 并生成 `generated_at`。没有活动工具调用上下文时抛 `RuntimeError`；业务不得信任输入参数里的 ID。
+
+内部关联不使用外部标识作为公开 ID：传输层的 `request_context.request_id` 仍用于现有 HTTP `X-Request-ID`，调用状态另行保存该 HTTP 关联值并以安全 debug 日志记录两者，便于追踪但不会混入 `result_meta`。
 
 ### 列表事实与分页
 
