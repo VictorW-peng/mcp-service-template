@@ -5,8 +5,9 @@ import inspect
 import logging
 import time
 from concurrent.futures import Future
+from contextlib import suppress
 from contextvars import Context
-from queue import Queue
+from queue import Empty, Queue, ShutDown
 from threading import Thread
 from typing import Protocol
 
@@ -25,14 +26,28 @@ class JsonLogAuditSink:
     """One daemon writer per active sink, never joined by asyncio or the executor."""
 
     def __init__(self):
-        # Only one outstanding line. Reserve the second slot for shutdown.
-        self._work: Queue[tuple[str, Future[None]] | None] = Queue(maxsize=2)
+        self._work: Queue[tuple[str, Future[None]]] = Queue(maxsize=1)
         self._pending: Future[None] | None = None
         self._writer: Thread | None = None
 
+    @property
+    def in_flight(self) -> bool:
+        return self._pending is not None and self._pending.running()
+
+    @property
+    def cancelled_before_write(self) -> bool:
+        return self._pending is not None and self._pending.cancelled()
+
+    async def wait_idle(self) -> None:
+        # A timeout cancels the asyncio waiter, not the running OS write.
+        # Its delivery was already counted as unknown, including on late failure.
+        if self._pending is not None:
+            with suppress(Exception):
+                await asyncio.wrap_future(self._pending)
+
     async def write(self, event: AuditEvent) -> None:
         if self._pending and not self._pending.done():
-            raise TimeoutError
+            raise RuntimeError("audit writer busy")
         if self._writer is None:
             writer = Thread(target=self._run, name="audit-stdout", daemon=True)
             writer.start()
@@ -40,23 +55,37 @@ class JsonLogAuditSink:
         line = event.model_dump_json()
         self._pending = Future()
         self._work.put_nowait((line, self._pending))
-        await asyncio.wrap_future(self._pending)
+        try:
+            await asyncio.wrap_future(self._pending)
+        except asyncio.CancelledError:
+            # The single producer cannot submit another line until this one returns.
+            # If the writer already took it, set_running_or_notify_cancel handles the race.
+            if self._pending.cancel():
+                with suppress(Empty):
+                    self._work.get_nowait()
+                    self._work.task_done()
+            raise
 
     def _run(self):
-        while (job := self._work.get()) is not None:
-            line, pending = job
-            if not pending.set_running_or_notify_cancel():
-                continue
+        while True:
             try:
+                line, pending = self._work.get()
+            except ShutDown:
+                return
+            try:
+                if not pending.set_running_or_notify_cancel():
+                    continue
                 logging.getLogger("app.audit").info(line)
             except Exception:
                 pending.set_exception(OSError("audit output failed"))
             else:
                 pending.set_result(None)
+            finally:
+                self._work.task_done()
 
     def stop(self):
-        if self._writer is not None:
-            self._work.put_nowait(None)
+        # Shutdown wakes an idle writer without consuming a queue slot.
+        self._work.shutdown()
 
 
 class AuditRecorder:
@@ -68,6 +97,8 @@ class AuditRecorder:
         except (TypeError, ValueError):
             raise ValueError("invalid audit sink signature") from None
         self.sink = sink
+        self._stdout = sink if isinstance(sink, JsonLogAuditSink) else None
+        self._cancelled_before_write = False
         self.metrics = metrics
         self.drain = drain
         self.queue: asyncio.Queue[AuditEvent] = asyncio.Queue(capacity)
@@ -123,9 +154,23 @@ class AuditRecorder:
                 async with asyncio.timeout(5):
                     await self.sink.write(event)
             except TimeoutError:
-                self._loss("timeout")
+                if self._stdout is not None and self._stdout.in_flight:
+                    self._loss("in_flight_unknown")
+                    # Keep later events in the bounded queue until the writer is free.
+                    # Cancellation here propagates without counting this event again.
+                    await self._stdout.wait_idle()
+                else:
+                    self._loss("timeout")
             except asyncio.CancelledError:
-                self._loss("in_flight_unknown")
+                if (
+                    self.closing
+                    and self._stdout is not None
+                    and self._stdout.cancelled_before_write
+                ):
+                    self._cancelled_before_write = True
+                    self._loss("shutdown", event.event_type)
+                else:
+                    self._loss("in_flight_unknown")
                 raise
             except Exception:
                 self._loss("sink_error")
@@ -169,9 +214,13 @@ class AuditRecorder:
             if self.task:
                 self.task.cancel()
                 await asyncio.gather(self.task, return_exceptions=True)
-            if isinstance(self.sink, JsonLogAuditSink):
-                self.sink.stop()
-            remaining = self.queue.qsize()
+            if self._stdout is not None:
+                # Report the writer at shutdown, even if it timed out before close.
+                unknown = int(self._stdout.in_flight)
+                self._stdout.stop()
+            else:
+                unknown = self.unconfirmed - previous
+            remaining = self.queue.qsize() + int(self._cancelled_before_write)
             while not self.queue.empty():
                 self._loss("shutdown", self.queue.get_nowait().event_type)
                 self.queue.task_done()
@@ -180,7 +229,7 @@ class AuditRecorder:
                 audit_diagnostics.warning(
                     "audit_close pending=%d in_flight_unknown=%d losses_total=%d",
                     remaining,
-                    self.unconfirmed - previous,
+                    unknown,
                     self.losses,
                 )
                 await flush_diagnostics()

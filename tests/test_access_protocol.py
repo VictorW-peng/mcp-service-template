@@ -422,3 +422,54 @@ async def test_mixed_routes_isolate_scope_and_sensitive_markers(mcp_client, capl
         meta["app/confirmation"],
     ):
         assert marker not in channels
+
+
+@pytest.mark.asyncio
+async def test_child_tasks_lose_result_identity_after_protocol_response(mcp_client):
+    from app.extensions import current_access_context, current_call_context
+    from tests.support.observability import Capture
+
+    release = asyncio.Event()
+    children = []
+    sink = Capture()
+
+    def metadata():
+        return build_result_meta(sources=[SOURCE], data_time=None)
+
+    async def late_read():
+        await release.wait()
+        for read in (current_call_context, current_access_context, metadata):
+            with pytest.raises(RuntimeError):
+                read()
+
+    def execute(value):
+        result_meta = metadata()
+        assert result_meta.request_id == current_call_context().request_id
+        assert result_meta.request_id == current_access_context().request_id
+        children.append(asyncio.create_task(late_read()))
+        return Answer(value=value, result_meta=result_meta)
+
+    app = application(Permissions(), execute=execute, audit_sink=sink)
+
+    async def check_after_delivery():
+        await app.state.audit.queue.join()
+        release.set()
+        await asyncio.gather(*children)
+
+    async with mcp_client(app) as session:
+        await session.list_tools()
+        results = await asyncio.gather(
+            *(
+                session.call_tool(
+                    "inspect_value", {"value": n}, meta=signed_meta(SECRET, app.title)
+                )
+                for n in range(3)
+            )
+        )
+        ids = {r.structuredContent["result_meta"]["request_id"] for r in results}
+        assert len(ids) == len(children) == 3
+        # The official client and the ASGI server run on different loops.
+        check = asyncio.run_coroutine_threadsafe(check_after_delivery(), children[0].get_loop())
+        await asyncio.wait_for(asyncio.wrap_future(check), 3)
+    assert len(sink.events) == 3
+    assert {e.request_id for e in sink.events} == ids

@@ -106,4 +106,4 @@ macOS 15.3.2 arm64，Python 3.13.6，服务端 mcp 1.30.0，PyJWT 2.13.0，pytes
 
 ## 2026-12-20 · T64 与 MCP-06 交接补证
 
-基线 33a3b8e，接入 3d1b92a，联合断言提交 27fd3e7。macOS、Python 3.13.6、MCP SDK 1.30.0。执行 `.venv/bin/python -m pytest -q tests/test_access_execution.py -k cancel_preserves_dispatch_facts`，四项通过。排队、已派发、已完成、阻塞迟到的审计和执行证据已逐次核对。重放未产生第二次副作用，迟到结果通过独立回执核实。详见 [MCP-06 联验记录](../mcp-06-observability/evidence-round-1.md)。此项补充原报告的 T64，T45 原生 Windows 仍待验。
+基线 33a3b8e，接入 3d1b92a，联合断言提交 27fd3e7。macOS、Python 3.13.6、MCP SDK 1.30.0。执行 `.venv/bin/python -m pytest -q tests/test_access_execution.py -k cancel_preserves_dispatch_facts`，四项通过。排队、已派发、已完成、阻塞迟到的审计和执行证据已逐次核对。重放未产生第二次副作用，迟到结果通过独立回执核实。详见 [MCP-06 联验记录](../mcp-06-observability/evidence-round.md)。此项补充原报告的 T64，T45 原生 Windows 仍待验。

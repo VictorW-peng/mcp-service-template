@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -60,9 +59,7 @@ class ResultCallState:
     )
 
 
-_CALL_STATE: ContextVar[ResultCallState | None] = ContextVar(
-    "mcp_result_call_state", default=None
-)
+_CALL_STATE = request_context.RevocableContext[ResultCallState]("mcp_result_call_state")
 
 
 @contextmanager

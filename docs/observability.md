@@ -69,7 +69,7 @@ Agent 模板锁定 SDK 2.3.0，MCP 服务锁定 1.30.0。模型发起与业务�
 - 身份通过后记录 subject_kind、合法公开 application_id、按用途隔离的 HMAC-SHA256 引用及 audit_key_id。身份、授权、确认各有独立状态。缺证据的字段为空。参数、正文、业务码、原始主体、操作和凭据均不进入事件。
 - status 取 success、failed、rejected、timeout、unknown、cancelled。写入可能已发送且结果未知时优先 unknown。执行证据 execution_state 与调用状态独立。读超时可以同时具有 unknown 执行状态。拒绝码为 UNAUTHENTICATED、ACCESS_DENIED、CONFIRMATION_REQUIRED、CONFIRMATION_INVALID。操作冲突归 failed。结合 error_code 和 failure_stage 定位失败。
 - duration_ms 从分派到最终结果，排除网络交付。成功结果工具记录最终 output_bytes，列表记录实际 item_count、truncated、truncation_reason。未知工具统一归入 unknown。
-- 应用装配可注入 `create_app(audit_sink=...)`。实现 `async def write(self, event)`，接收冻结的白名单事件，必须响应取消，阻塞 I/O 应隔离。外部客户端由共享资源托管。默认 app.audit 单行输出到 stdout。队列满丢最新，单条写入最多等待 5 秒，无重试。消费者异常按 1–30 秒退避恢复。关闭先停止流量、结束业务，再排空队列，最后释放共享资源。已进入阻塞写的事件可能迟到。审计丢失告警和关闭汇总由独立诊断通道输出至 stderr，不受 LOG_LEVEL 过滤，也不进入故障审计队列。
+- 应用装配可注入 `create_app(audit_sink=...)`。实现 `async def write(self, event)`，接收冻结的白名单事件，必须响应取消，阻塞 I/O 应隔离。外部客户端由共享资源托管。默认 app.audit 单行输出到 stdout。队列满丢最新，单条写入超时为 5 秒，无重试。默认 stdout 写线程取件前超时，撤回该事件并计一次 `timeout`。已开始写入且超时后仍在写的事件只计一次 `in_flight_unknown`。写线程空闲前，后续事件留在有界队列中，排空到期仍未开始的按 `shutdown` 逐条计入丢弃，关闭汇总中的 `pending` 表示这部分数量。消费者异常按 1–30 秒退避恢复。关闭先停止流量、结束业务，再排空队列，最后释放共享资源。已进入阻塞写的事件可能迟到。审计丢失告警和关闭汇总由独立诊断通道输出至 stderr，不受 LOG_LEVEL 过滤，也不进入故障审计队列。
 - 按无在途的同一窗口核对 finished、calls 增量及直方图 count。差额排查队列积压、queue_full、oversize、invalid_event、shutdown、sink_error、timeout、in_flight_unknown。开启 started 时按事件类型分别核对，写失败总数包含两类。进程崩溃可能丢失记录，业务权威证据由源端保存。
 
 ## 指标与告警

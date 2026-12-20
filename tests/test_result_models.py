@@ -185,3 +185,20 @@ def test_embedded_extra_fields_are_rejected():
     payload["items"][0]["extra"] = "x"
     with pytest.raises(ValidationError):
         Rows.model_validate(payload)
+
+
+def test_copied_result_context_expires_on_exception_without_revoking_outer():
+    from contextvars import copy_context
+
+    from app.core.results.processor import bind_result_call, current_result_call
+
+    with bind_result_call("outer"):
+        with pytest.raises(ValueError):
+            with bind_result_call("inner"):
+                copied = copy_context()
+                assert copied.run(meta).request_id == "inner"
+                raise ValueError
+        assert meta().request_id == current_result_call().request_id == "outer"
+        for read in (meta, current_result_call):
+            with pytest.raises(RuntimeError):
+                copied.run(read)

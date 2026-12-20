@@ -4,41 +4,39 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+
 from app.observability.models import ToolCallContext
-
-request_id: ContextVar[str | None] = ContextVar("mcp_request_id", default=None)
-
-# The public identifier of one tool invocation is separate from the caller-supplied
-# transport correlation value above. It is created by the service for every call.
-public_request_id: ContextVar[str | None] = ContextVar("mcp_public_request_id", default=None)
 
 
 @dataclass(slots=True)
-class _Projection:
-    value: Mapping[str, object] | None
+class _Binding[T]:
+    value: T | None
 
 
-class _ResultScope:
-    """Revoke a projection even in child tasks that copied the parent's context."""
+class RevocableContext[T]:
+    """Copies share a binding. Reset expires that binding and restores any outer one."""
 
-    def __init__(self):
-        self._current: ContextVar[_Projection | None] = ContextVar("mcp_result_scope", default=None)
+    def __init__(self, name: str):
+        self._current: ContextVar[_Binding[T] | None] = ContextVar(name, default=None)
 
-    def get(self) -> Mapping[str, object] | None:
-        projection = self._current.get()
-        return projection.value if projection is not None else None
+    def get(self) -> T | None:
+        binding = self._current.get()
+        return binding.value if binding is not None else None
 
-    def set(self, value: Mapping[str, object] | None) -> Token[_Projection | None]:
-        return self._current.set(_Projection(value))
+    def set(self, value: T | None) -> Token[_Binding[T] | None]:
+        return self._current.set(_Binding(value))
 
-    def reset(self, token: Token[_Projection | None]) -> None:
-        projection = self._current.get()
+    def reset(self, token: Token[_Binding[T] | None]) -> None:
+        binding = self._current.get()
         self._current.reset(token)
-        if projection is not None:
-            projection.value = None
+        if binding is not None:
+            binding.value = None
 
 
-result_scope = _ResultScope()
+# HTTP and tool IDs have independent lifetimes, including in copied child contexts.
+request_id = RevocableContext[str]("mcp_request_id")
+public_request_id = RevocableContext[str]("mcp_public_request_id")
+result_scope = RevocableContext[Mapping[str, object]]("mcp_result_scope")
 
 
 @contextmanager

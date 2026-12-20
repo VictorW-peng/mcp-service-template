@@ -47,7 +47,7 @@ async def alarms(workshop_id: str) -> AlarmResult:
 | `result_meta.request_id` | 每次工具调用由服务端新生成的公开不透明标识；与调用方传入的 HTTP `X-Request-ID` 无关，成功和失败共用同一个。 |
 | `result_meta.source_ref` | 业务审核过的可选公开引用，未知为 null；禁止内部主键、签名地址和凭据。 |
 
-`build_result_meta(*, sources, data_time, source_ref=None)` 从当前调用上下文读 `request_id` 并生成 `generated_at`。没有活动工具调用上下文时抛 `RuntimeError`；业务不得信任输入参数里的 ID。
+`build_result_meta(*, sources, data_time, source_ref=None)` 从当前调用上下文读 `request_id` 并生成 `generated_at`。没有活动工具调用上下文时抛 `RuntimeError`。调用结束后，继承了上下文的子任务再调用该函数也会抛出同样的异常。业务不得信任输入参数里的 ID。
 
 内部关联不使用外部标识作为公开 ID：传输层的 `request_context.request_id` 仍用于现有 HTTP `X-Request-ID`，调用状态另行保存该 HTTP 关联值并以安全 debug 日志记录两者，便于追踪但不会混入 `result_meta`。
 
