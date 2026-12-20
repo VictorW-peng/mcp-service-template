@@ -12,6 +12,8 @@ import argparse
 import asyncio
 import importlib.metadata
 import json
+import os
+from pathlib import Path
 import sys
 import time
 
@@ -19,8 +21,17 @@ import httpx2
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tests.support.signing import equipment_meta  # noqa: E402
+
+
+def credentials(**kwargs):
+    return equipment_meta(os.environ["MCP_DELEGATION_SECRET"], **kwargs)
+
+
 PUBLIC_ERROR_CODES = frozenset(
     {
+        "UNAUTHENTICATED", "CONFIRMATION_INVALID", "CONFIRMATION_REQUIRED", "OPERATION_CONFLICT",
         "INVALID_ARGUMENT",
         "ACCESS_DENIED",
         "LIMIT_EXCEEDED",
@@ -122,11 +133,11 @@ async def _standard(
         assert protocol == "2025-11-25"
         assert info.name == service_name
         assert info.version == server_sdk
-        assert definition_version == "1.3"
+        assert definition_version == "1.4"
 
         listing = await client.list_tools()
         tools = {tool.name: tool for tool in listing.tools}
-        assert set(tools) == {"status", "alarms"}
+        assert set(tools) == {"status", "alarms","acknowledge_alarm","get_operation_receipt"}
         assert tools["status"].input_schema["additionalProperties"] is False
         assert tools["alarms"].input_schema["additionalProperties"] is False
         assert set(tools["alarms"].output_schema["properties"]) == {
@@ -135,9 +146,9 @@ async def _standard(
 
         calls: dict[str, int] = {}
 
-        async def call(name: str, arguments: dict):
+        async def call(name: str, arguments: dict, meta=None):
             calls[name] = calls.get(name, 0) + 1
-            return await client.session.call_tool(name, arguments)
+            return await client.session.call_tool(name, arguments, meta=meta or credentials())
 
         status = await call("status", {"workshop_id": "W01", "device_id": "A08"})
         assert status.is_error is False and status.content == []
@@ -160,6 +171,17 @@ async def _standard(
         assert alarms_body["truncation_reason"] is None
         assert alarms_body["items"][0]["alarm_code"] == "TEMP_001"
         assert alarms_body["result_meta"]["request_id"]
+
+        name = "acknowledge_alarm"
+        ref = alarms_body["items"][0]["alarm_ref"]
+        args = {"workshop_id":"W01", "device_id":"A08", "alarm_ref":ref}
+        meta = credentials(tool=name, operation="test-operation", arguments=args)
+        written = await call(name, args, meta)
+        assert not written.is_error and written.structured_content["acknowledged"] is True
+        assert written.structured_content["alarm_ref"] == ref
+        _assert_error(await call(name, args, meta), "CONFIRMATION_INVALID", "not_sent")
+        receipt = await call("get_operation_receipt", {"operation_id":"test-operation"})
+        assert receipt.structured_content["receipt"]["execution_state"] == "completed"
 
         empty = await call("alarms", {"workshop_id": "W01", "device_id": "B09"})
         assert empty.is_error is False and empty.content == []
@@ -271,7 +293,7 @@ async def _timeouts(
         async with asyncio.timeout(agent_budget):
             calls["alarms"] += 1
             dependency = await client.session.call_tool(
-                "alarms", {"workshop_id": "W01", "device_id": "A08"}
+                "alarms", {"workshop_id": "W01", "device_id": "A08"}, meta=credentials()
             )
         dependency_elapsed = time.monotonic() - started
         assert dependency.is_error is True
@@ -286,7 +308,7 @@ async def _timeouts(
             async with asyncio.timeout(client_timeout):
                 calls["alarms"] += 1
                 await client.session.call_tool(
-                    "alarms", {"workshop_id": "W01", "device_id": "A08"}
+                    "alarms", {"workshop_id": "W01", "device_id": "A08"}, meta=credentials()
                 )
         except TimeoutError:
             client_timeout_result = "TimeoutError"
@@ -295,7 +317,7 @@ async def _timeouts(
         client_elapsed = time.monotonic() - started
         # The session itself must remain usable after a cancelled call.
         alive_listing = await client.list_tools()
-        assert len(alive_listing.tools) == 2
+        assert len(alive_listing.tools) == 4
         # The timed-out HTTP request is still being processed by the server. Let
         # its eventual response (the server's 8s read timeout) settle before the
         # streamable HTTP transport task group closes; otherwise the transport
@@ -328,9 +350,9 @@ async def _timeouts(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True)
-    parser.add_argument("--token", required=True)
+    parser.set_defaults(token=os.environ["SECURITY_BEARER_TOKEN"])
     parser.add_argument("--suite", choices=["standard", "faults", "timeouts"], required=True)
-    parser.add_argument("--definition-version", default="1.3")
+    parser.add_argument("--definition-version", default="1.4")
     parser.add_argument("--service-name", default="equipment")
     parser.add_argument("--server-sdk", default="1.30.0")
     parser.add_argument("--dependency-budget", type=float, default=10.0)

@@ -1,6 +1,7 @@
 """Public equipment tool models and the internal ownership records."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -64,6 +65,7 @@ class DeviceStatus(BaseModel):
 
 class Alarm(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    alarm_ref: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$", description="单次告警的公开引用。")
     alarm_code: str = Field(min_length=1, description="告警编码。")
     level: str = Field(min_length=1, description="告警级别。")
     message: str = Field(min_length=1, description="可公开的告警说明。")
@@ -102,6 +104,7 @@ class AlarmRecord(BaseModel):
     workshop_id: str = Field(min_length=1)
     device_id: str = Field(min_length=1)
     alarm_id: str = Field(min_length=1)
+    alarm_ref: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$", description="单次告警的公开引用。")
     alarm_code: str = Field(min_length=1)
     level: str = Field(min_length=1)
     message: str = Field(min_length=1)
@@ -116,11 +119,19 @@ class AlarmRecord(BaseModel):
 
     def public_alarm(self) -> Alarm:
         return Alarm(
+            alarm_ref=self.alarm_ref,
             alarm_code=self.alarm_code,
             level=self.level,
             message=self.message,
             occurred_at=self.occurred_at,
         )
+
+
+class AcknowledgeAlarmResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    alarm_ref: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    acknowledged: Literal[True]
+    result_meta: ResultMeta
 
 
 class AlarmPage(BaseModel):

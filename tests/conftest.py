@@ -41,3 +41,24 @@ def isolated_configuration(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SERVICE_ROOT", tmp_path)
     with forbid_nacos():
         yield
+
+
+def pytest_addoption(parser):
+    parser.addoption("--nacos", action="store_true", help="only offline Nacos tests")
+    parser.addoption("--all", action="store_true", help="include offline Nacos tests")
+
+
+def pytest_configure(config):
+    if config.option.nacos and config.option.all:
+        raise pytest.UsageError("--all and --nacos are mutually exclusive")
+
+
+def pytest_ignore_collect(collection_path, config):
+    if config.option.all:
+        return None
+    if collection_path.parent == config.rootpath / "tests":
+        if collection_path.name == "nacos":
+            return not config.option.nacos
+        if config.option.nacos:
+            return True
+    return None

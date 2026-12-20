@@ -10,6 +10,10 @@ from app.core.execution.errors import DependencyError, DependencyErrorCode, Exec
 
 
 class PublicErrorCode(str, Enum):
+    UNAUTHENTICATED = "UNAUTHENTICATED"
+    CONFIRMATION_REQUIRED = "CONFIRMATION_REQUIRED"
+    CONFIRMATION_INVALID = "CONFIRMATION_INVALID"
+    OPERATION_CONFLICT = "OPERATION_CONFLICT"
     INVALID_ARGUMENT = "INVALID_ARGUMENT"
     ACCESS_DENIED = "ACCESS_DENIED"
     LIMIT_EXCEEDED = "LIMIT_EXCEEDED"
@@ -24,6 +28,10 @@ class PublicErrorCode(str, Enum):
 
 
 DEFAULT_MESSAGES = {
+    PublicErrorCode.UNAUTHENTICATED: "无法验证调用身份。",
+    PublicErrorCode.CONFIRMATION_REQUIRED: "本次操作需要用户确认。",
+    PublicErrorCode.CONFIRMATION_INVALID: "确认证明无效，请重新确认。",
+    PublicErrorCode.OPERATION_CONFLICT: "操作标识与已登记的操作不一致。",
     PublicErrorCode.INVALID_ARGUMENT: "输入参数不符合工具的公开字段约束。",
     PublicErrorCode.ACCESS_DENIED: "无权执行该请求。",
     PublicErrorCode.LIMIT_EXCEEDED: "查询或依赖响应超出允许的范围。",
@@ -165,3 +173,13 @@ def capability_unavailable_failure(execution_state: ExecutionState) -> ToolFailu
         _state_aware_message(DEFAULT_MESSAGES[PublicErrorCode.DEPENDENCY_UNAVAILABLE], execution_state),
         execution_state,
     )
+
+
+def with_execution_state(failure: ToolFailure, state: ExecutionState) -> ToolFailure:
+    if failure.execution_state is state:
+        return failure
+    # A corrected state must not carry a stale retry warning or upstream verdict.
+    message = DEFAULT_MESSAGES[failure.code]
+    if failure.code is PublicErrorCode.DEPENDENCY_TIMEOUT:
+        message = "依赖调用超时。"
+    return ToolFailure(failure.code, _state_aware_message(message, state), state, failure.business_code)

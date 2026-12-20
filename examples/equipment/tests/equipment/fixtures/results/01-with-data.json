@@ -13,6 +13,7 @@
     "total": 4,
     "truncated": false,
     "truncation_reason": null,
+    "alarm_refs": ["eX7", "fM8", "kQ3", "tV6"],
     "first_alarm_code": "TEMP_001",
     "source": {
       "code": "equipment_mock",

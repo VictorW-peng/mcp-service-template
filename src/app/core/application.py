@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
+from app.core.access.models import DelegationVerifier
 from app.core.config import Settings, build_execution_policy, build_result_policy, load_settings
 from app.core.execution.runner import ExecutionSupervisor
 from app.core.modules import BusinessApp, assemble
@@ -39,6 +40,7 @@ def create_app(
     resources: AppResources | None = None,
     business: BusinessApp | None = None,
     nacos_client_factory=None,
+    delegation_verifier: DelegationVerifier | None = None,
 ) -> FastAPI:
     if business is None:
         from app.modules import application
@@ -67,6 +69,7 @@ def create_app(
     module_names = assemble(
         mcp, business, resolved.app_env, shared, execution=execution, results=result_policy
     )
+    mcp.configure_access(resolved, delegation_verifier)
     registry = NacosRegistry(
         settings=resolved,
         service_name=resolved.app_service_name,

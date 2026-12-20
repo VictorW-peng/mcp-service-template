@@ -41,9 +41,11 @@ class EquipmentService:
         limits: QueryLimits,
         *,
         budget_runner: CallRunner | None = None,
+        check_access: Callable[[], None] | None = None,
         result_source: ResultSource = MOCK_RESULT_SOURCE,
     ) -> None:
         self._gateway_provider = gateway_provider
+        self._check_access = check_access
         self._limits = limits
         self._budget_runner = budget_runner
         self._result_source = result_source
@@ -55,6 +57,8 @@ class EquipmentService:
             raise scope_denied() from None
         if (reference.workshop_id, reference.device_id) not in ALLOWED_DEVICES:
             raise scope_denied()
+        if self._check_access:
+            self._check_access()
         return reference
 
     @asynccontextmanager
@@ -159,6 +163,7 @@ class EquipmentService:
                 raise invalid_response("上游告警总数与完整列表不一致。")
             if parsed.has_more and parsed.total <= len(parsed.items):
                 raise invalid_response("上游告警总数与分页证据不一致。")
+        seen_refs = set()
         seen_ids: set[str] = set()
         for record in parsed.items:
             if (
@@ -166,8 +171,9 @@ class EquipmentService:
                 or record.device_id != reference.device_id
             ):
                 raise invalid_response("上游告警记录不属于请求设备。")
-            if record.alarm_id in seen_ids:
+            if record.alarm_id in seen_ids or record.alarm_ref in seen_refs:
                 raise invalid_response("上游告警记录存在重复的唯一键。")
+            seen_refs.add(record.alarm_ref)
             seen_ids.add(record.alarm_id)
         ordered = sorted(
             parsed.items,

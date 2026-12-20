@@ -6,13 +6,14 @@ from dataclasses import dataclass, field
 import inspect
 from typing import Any, Generic, TypeVar
 
-from mcp.server.fastmcp import FastMCP
 
+from app.core.access.models import ReceiptProvider
+from app.core.access.operations import register_receipt
 from app.core.config import ModuleSettings, Settings, read_settings
 from app.core.execution.policy import ExecutionPolicy
 from app.core.resources import AppResources, ResourceAccess, ResourceRegistry
 from app.core.results.policy import ResultPolicy
-from app.core.tools import ToolRegistry
+from app.core.tools import ServiceMCP, ToolRegistry
 
 T = TypeVar("T", bound=ModuleSettings)
 
@@ -38,6 +39,7 @@ class ModuleDefinition(Generic[T]):
     register_resources: Callable[[ResourceRegistry, T], None] | None = None
     shared_resources: tuple[str, ...] = ()
     result_max_bytes: Callable[[T], int | None] | None = None
+    receipt_provider: Callable[[ModuleContext[T]], ReceiptProvider] | None = None
 
 
 @dataclass(frozen=True)
@@ -83,7 +85,7 @@ def configuration_keys(business: BusinessApp) -> set[str]:
 
 
 def assemble(
-    mcp: FastMCP,
+    mcp: ServiceMCP,
     business: BusinessApp,
     environment: str,
     resources: AppResources,
@@ -91,6 +93,9 @@ def assemble(
     results: ResultPolicy | None = None,
 ) -> tuple[str, ...]:
     configuration_keys(business)
+    providers = [module for module in business.modules if module.receipt_provider is not None]
+    if len(providers) > 1:
+        raise ValueError("only one receipt_provider is supported")
     policy = execution if execution is not None else ExecutionPolicy()
     result_policy = results if results is not None else ResultPolicy()
     if not isinstance(result_policy, ResultPolicy):
@@ -142,6 +147,16 @@ def assemble(
             ToolRegistry(mcp, module.name, owners, results=contexts[module.name].results),
             contexts[module.name],
         )
+    if providers:
+        module = providers[0]
+        if "get_operation_receipt" in owners:
+            raise ValueError("duplicate tool: get_operation_receipt")
+        context = contexts[module.name]
+        factory = module.receipt_provider
+        if not callable(factory):
+            raise ValueError("receipt_provider must be callable")
+        provider = factory(context)
+        register_receipt(ToolRegistry(mcp, module.name, owners, results=context.results), provider)
     if not owners and environment != "local":
         raise ValueError(f"no tools registered in {environment}")
     return tuple(configs)

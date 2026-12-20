@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -25,6 +25,7 @@ from app.core.results.errors import (
     invalid_argument_failure,
     internal_failure,
     output_too_large_failure,
+    with_execution_state,
 )
 from app.core.results.limits import (
     canonical_json,
@@ -66,7 +67,7 @@ _CALL_STATE: ContextVar[ResultCallState | None] = ContextVar(
 @contextmanager
 def bind_result_call(
     request_id: str, http_request_id: str | None = None
-) -> Iterator[ResultCallState]:
+) -> Generator[ResultCallState]:
     """Bind both public identity and phase state for exactly one invocation."""
     with request_context.result_call(request_id):
         state = ResultCallState(request_id=request_id, http_request_id=http_request_id)
@@ -82,6 +83,23 @@ def current_result_call() -> ResultCallState:
     if state is None:
         raise RuntimeError("no active result tool call")
     return state
+
+
+def _only_redacted(before, after) -> bool:
+    """Schema validation decides nullability. Only object fields may be hidden."""
+    if type(before) is not type(after):
+        return False
+    if isinstance(before, dict):
+        return after.keys() == before.keys() and all(
+            value is None
+            or _only_redacted(before[key], value)
+            for key, value in after.items()
+        )
+    if isinstance(before, list):
+        return len(before) == len(after) and all(
+            _only_redacted(a, b) for a, b in zip(before, after)
+        )
+    return before == after
 
 
 class ResultProcessor:
@@ -163,19 +181,9 @@ class ResultProcessor:
             result = self._apply_query_limits(result)
             result = self._fit_size(result)
             return self._final_render(result)
-        except ToolFailure:
-            raise
-        except DependencyError as error:
-            raise dependency_failure(error) from None
-        except BusinessError as error:
-            raise business_failure(error) from None
-        except CapabilityUnavailableError as error:
-            state = getattr(error, "execution_state", ExecutionState.UNKNOWN)
-            if not isinstance(state, ExecutionState):
-                state = ExecutionState.UNKNOWN
-            raise capability_unavailable_failure(state) from None
-        except Exception:
-            raise internal_failure(ExecutionState.COMPLETED) from None
+        except Exception as exc:
+            failure = self.classify(exc, phase="output")
+            raise with_execution_state(failure, ExecutionState.COMPLETED) from None
 
     def _validated_value(self, value: object) -> BaseModel:
         if isinstance(value, self.model):
@@ -202,6 +210,8 @@ class ResultProcessor:
             check_timezone_aware_times(canonical, self.model)
         except ValueError:
             raise internal_failure(ExecutionState.COMPLETED) from None
+        if getattr(canonical, "result_meta").request_id != current_result_call().request_id:
+            raise internal_failure(ExecutionState.COMPLETED)
         return canonical
 
     def _apply_output_policy(self, result: BaseModel) -> BaseModel:
@@ -214,15 +224,19 @@ class ResultProcessor:
             request_id=state.request_id,
             scope=request_context.result_scope.get(),
         )
+        before = result.model_dump(mode="json", by_alias=False)
         narrowed = policy.apply(result, context)
         if not isinstance(narrowed, self.model):
             raise internal_failure(ExecutionState.COMPLETED)
-        if hasattr(result, "result_meta") and getattr(narrowed, "result_meta") != result.result_meta:
+        checked = self._validated_value(narrowed)
+        after = checked.model_dump(mode="json", by_alias=False)
+        if isinstance(checked, ListResult) and any(
+            before[key] != after.get(key) for key in ("count", "total", "truncated", "truncation_reason")
+        ):
             raise internal_failure(ExecutionState.COMPLETED)
-        if isinstance(result, ListResult) and isinstance(narrowed, ListResult):
-            if narrowed.count > result.count:
-                raise internal_failure(ExecutionState.COMPLETED)
-        return self._validated_value(narrowed)
+        if before["result_meta"] != after["result_meta"] or not _only_redacted(before, after):
+            raise internal_failure(ExecutionState.COMPLETED)
+        return checked
 
     def _apply_query_limits(self, result: BaseModel) -> BaseModel:
         if not isinstance(result, ListResult):
@@ -328,6 +342,10 @@ class ResultProcessor:
         if result_size(rendered) > self.max_output_bytes:
             raise output_too_large_failure()
         if list(self._validator.iter_errors(rendered.structuredContent)):
+            raise internal_failure(ExecutionState.COMPLETED)
+        key = self.model.model_fields["result_meta"].serialization_alias or "result_meta"
+        body = rendered.structuredContent
+        if body is None or body[key]["request_id"] != current_result_call().request_id:
             raise internal_failure(ExecutionState.COMPLETED)
         return rendered
 

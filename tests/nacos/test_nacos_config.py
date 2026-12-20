@@ -44,4 +44,7 @@ def test_complete_settings_have_no_problems():
 
 
 def test_password_is_secret_in_repr():
-    assert "secret" not in repr(enabled())
+    password = "nacos-password-marker-R02"
+    settings = enabled(nacos_password=password)
+    assert settings.nacos_password_value == password
+    assert password not in repr(settings)

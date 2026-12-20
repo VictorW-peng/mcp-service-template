@@ -84,7 +84,7 @@ start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产�
 
 ## Nacos 注册
 
-test/production 默认启用，local 默认关闭。启动时按 APP_SERVICE_NAME、APP_SERVICE_VERSION 发布定义并注册运行端点；同一版本重启幂等，工具契约变化必须升版本。
+三环境默认禁用。升级时检查本机覆盖和进程变量。要恢复旧生产策略，显式设置 NACOS_ENABLED=true 和 NACOS_REQUIRED=true，并配置登记地址、凭据及允许的 Host。离线专项使用 verify.sh --nacos，含专项全量使用 --all，Windows 分别使用 -Nacos 和 -All。启动时按 APP_SERVICE_NAME、APP_SERVICE_VERSION 发布定义并注册运行端点；同一版本重启幂等，工具契约变化必须升版本。
 
 - NACOS_ENABLED：是否注册；关闭后不连 Nacos。
 - NACOS_SERVER_ADDR、NACOS_NAMESPACE、NACOS_USERNAME、NACOS_PASSWORD：注册中心地址与凭据；Nacos 客户端需要 8848 与 9848 两个端口。
@@ -137,10 +137,10 @@ build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项�
 
 ## 工具结果与公共错误（MCP-04）
 
-`app.extensions` 追加导出 11 个结果契约对象：`ResultSource`、`ResultMeta`、`build_result_meta`、`ListResult`、`PageInfo`、`TruncationReason`、`ResultPolicy`、`ToolResultPolicy`、`BusinessError`、`OutputPolicy`、`OutputContext`。工具用 `result=ToolResultPolicy(...)` 显式启用；未启用的工具保持旧文本路径，默认 Demo 快照仍是 0.2.0，设备示例定义版本升为 1.3。
+`app.extensions` 追加导出 11 个结果契约对象：`ResultSource`、`ResultMeta`、`build_result_meta`、`ListResult`、`PageInfo`、`TruncationReason`、`ResultPolicy`、`ToolResultPolicy`、`BusinessError`、`OutputPolicy`、`OutputContext`。工具用 `result=ToolResultPolicy(...)` 显式启用；未启用的工具保持旧文本路径，默认 Demo 快照仍是 0.2.0，设备示例定义版本升为 1.4，声明 [access](access.md) 时也会启用结果管线。
 
 - 成功：`isError=false`，通常 `content=[]`，`structuredContent` 顶层是业务字段与 `result_meta`（`sources`、`data_time`、`generated_at`、`request_id`、`source_ref`）；`request_id` 每次调用新生成，与 HTTP `X-Request-ID` 无关。列表是具名 `ListResult[T]` 子类，带 `count`、`total`、`truncated`、`truncation_reason`。
-- 失败：`isError=true`，一个安全文本块，没有成功 `structuredContent`；`_meta["app/tool_error"]` 有 `code` / `execution_state` / `request_id` / `business_code`。11 个公共码、执行状态与映射见 [结果契约](results.md)。业务规则拒绝用 `BusinessError`，依赖分类用 `DependencyError` / `CapabilityUnavailableError`。
+- 失败：`isError=true`，一个安全文本块，没有成功 `structuredContent`；`_meta["app/tool_error"]` 有 `code` / `execution_state` / `request_id` / `business_code`。15 个公共码、执行状态与映射见 [结果契约](results.md)。业务规则拒绝用 `BusinessError`，依赖分类用 `DependencyError` / `CapabilityUnavailableError`。
 - 限额：`MCP_MAX_OUTPUT_BYTES` 默认 65536、硬上限 1048576；`ResultPolicy` 在应用层，`ModuleContext.results` 可经 `ModuleDefinition.result_max_bytes` 收紧，`ToolResultPolicy.max_output_bytes` 再收紧，不能放宽。超限按实际成功 `CallToolResult` 的紧凑 UTF-8 JSON 计量；仅显式 `truncate` 的列表按原顺序保留最长完整前缀并标 `size_limit`，否则 `OUTPUT_TOO_LARGE`。摘要可选，只在最终公开结果上调用一次。
 - `OutputPolicy` 只能收窄公开模型；`OutputContext` 只含工具名、公开请求 ID 与可信 `scope`。日志清洗覆盖 SDK 的载荷型 warning/error，`scripts/verify_nacos.py` 只输出阶段、安全标识和校验结论。
 

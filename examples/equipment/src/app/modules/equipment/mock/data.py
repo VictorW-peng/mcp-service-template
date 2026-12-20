@@ -13,6 +13,7 @@ STATUS_BY_DEVICE = {
 ALARMS = (
     {
         "alarm_id": "A08-001",
+        "alarm_ref": "eX7",
         "workshop_id": "W01",
         "device_id": "A08",
         "alarm_code": "TEMP_001",
@@ -22,6 +23,7 @@ ALARMS = (
     },
     {
         "alarm_id": "A08-002",
+        "alarm_ref": "fM8",
         "workshop_id": "W01",
         "device_id": "A08",
         "alarm_code": "TEMP_002",
@@ -31,6 +33,7 @@ ALARMS = (
     },
     {
         "alarm_id": "A08-003",
+        "alarm_ref": "kQ3",
         "workshop_id": "W01",
         "device_id": "A08",
         "alarm_code": "TEMP_003",
@@ -40,11 +43,12 @@ ALARMS = (
     },
     {
         "alarm_id": "A08-004",
+        "alarm_ref": "tV6",
         "workshop_id": "W01",
         "device_id": "A08",
-        "alarm_code": "TEMP_004",
+        "alarm_code": "TEMP_001",
         "level": "low",
-        "message": "环境散热效率下降",
+        "message": "主轴温度首次超限",
         "occurred_at": "2026-12-18T09:00:00+08:00",
     },
 )

@@ -16,6 +16,7 @@ from .adapters.http import HttpEquipmentGateway
 from .adapters.query import QueryEquipmentGateway
 from .adapters.sync_sdk import SyncSdkEquipmentGateway
 from .config import EquipmentSettings
+from .operations import Operations
 from .gateway import EquipmentGateway
 from .mock.sdk import AsyncEquipmentSDK, QueryEquipmentSource, SyncEquipmentSDK
 from .mock.transport import build_mock_transport
@@ -101,6 +102,9 @@ def build_gateway(
 
 def register_resources(registry: ResourceRegistry, settings: EquipmentSettings) -> None:
     validate_configuration(settings, registry.environment)
+    if registry.environment != "local" or (settings.source == "http" and not settings.http_mock_enabled):
+        raise ValueError("EQUIPMENT_SOURCE requires local mock access, writes and receipts")
+    registry.register("equipment.operations", factory=Operations, required=True)
     policy = effective_policy(registry.execution, settings)
 
     def factory():

@@ -165,7 +165,7 @@ class NarrowItem(OutputPolicy):
             raise DependencyError(
                 DependencyErrorCode.QUERY_SCOPE_DENIED, ExecutionState.NOT_SENT, "缺少授权证据。"
             )
-        return result.model_copy(update={"value": "x"})
+        return result
 
 
 def test_output_policy_gets_only_trusted_context_and_can_be_denied():
@@ -181,7 +181,7 @@ def test_output_policy_gets_only_trusted_context_and_can_be_denied():
             result = processor.process(single("ok"))
     finally:
         request_context.result_scope.reset(token)
-    assert result.structuredContent["value"] == "x"
+    assert result.structuredContent["value"] == "ok"
 
 
 class WideningPolicy(OutputPolicy):
@@ -350,7 +350,8 @@ def test_thousand_record_near_megabyte_result_is_measured_without_quadratic_work
 class ScopeValue(OutputPolicy):
     def apply(self, result, context: OutputContext):
         tier = context.scope["tier"] if context.scope else "none"
-        return result.model_copy(update={"value": tier})
+        assert result.value == tier
+        return result
 
 
 def test_concurrent_calls_keep_their_own_scope_context():
@@ -363,7 +364,7 @@ def test_concurrent_calls_keep_their_own_scope_context():
         try:
             with bind_result_call(f"request-{tier}"):
                 await asyncio.sleep(0)
-                return processor.process(single("ok")).structuredContent["value"]
+                return processor.process(single(tier)).structuredContent["value"]
         finally:
             request_context.result_scope.reset(token)
 
@@ -371,3 +372,47 @@ def test_concurrent_calls_keep_their_own_scope_context():
         return await asyncio.gather(call("a"), call("b"), call("c"))
 
     assert asyncio.run(run()) == ["a", "b", "c"]
+
+
+@pytest.mark.parametrize("action", ["replace", "reorder", "fill", "total", "stale", "hide"])
+def test_only_field_redaction_with_current_metadata_can_be_delivered(action):
+    class Filter(OutputPolicy):
+        def apply(self, result, context):
+            if action == "replace":
+                result.items[0].name = "other"
+            if action == "reorder":
+                return result.model_copy(update={"items": result.items[::-1]})
+            if action == "fill":
+                result.items[1].note = "other"
+            if action == "total":
+                return result.model_copy(update={"total": 3})
+            if action == "hide":
+                result.items[0].note = None
+            return result
+
+    processor = processor_for(Items, ToolResultPolicy(output_policy=Filter()))
+    with bind_result_call("previous" if action == "stale" else "current"):
+        value = items_result([Item(name="a", note="private"), Item(name="b")])
+    with bind_result_call("current"):
+        if action == "hide":
+            assert processor.process(value).structuredContent["items"][0]["note"] is None
+            return
+        with pytest.raises(ToolFailure) as failure:
+            processor.process(value)
+        assert failure.value.code is PublicErrorCode.INTERNAL_ERROR
+        assert failure.value.execution_state is ExecutionState.COMPLETED
+
+
+def test_aliased_result_metadata_still_checks_current_request():
+    class Aliased(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        result_meta: ResultMeta = Field(alias="metadata")
+
+    class Keep(OutputPolicy):
+        def apply(self, result, context):
+            return result
+
+    processor = processor_for(Aliased, ToolResultPolicy(output_policy=Keep()))
+    with bind_result_call("current"):
+        result = processor.process(Aliased(metadata=make_meta()))
+    assert result.structuredContent["metadata"]["request_id"] == "current"

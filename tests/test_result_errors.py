@@ -13,12 +13,13 @@ from app.core.results.errors import (
 )
 
 
-def test_public_error_codes_are_exactly_the_eleven_contract_values():
+def test_public_error_codes_are_exactly_the_fifteen_contract_values():
     assert {code.value for code in PublicErrorCode} == {
         "INVALID_ARGUMENT", "ACCESS_DENIED", "LIMIT_EXCEEDED",
         "CONCURRENCY_EXCEEDED", "DEPENDENCY_TIMEOUT", "DEPENDENCY_UNAVAILABLE",
         "DEPENDENCY_REJECTED", "DEPENDENCY_INVALID_RESPONSE", "OUTPUT_TOO_LARGE",
         "BUSINESS_ERROR", "INTERNAL_ERROR",
+        "UNAUTHENTICATED", "CONFIRMATION_REQUIRED", "CONFIRMATION_INVALID", "OPERATION_CONFLICT",
     }
 
 

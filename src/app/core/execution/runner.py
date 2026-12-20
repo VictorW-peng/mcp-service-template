@@ -11,6 +11,7 @@ import math
 import time
 from typing import Any, Awaitable, Callable, TypeVar
 
+from app.core.execution.evidence import active_write, record_write_dispatch
 from app.core.execution.blocking import BlockingExecutor, MAX_BLOCKING_WORKERS
 from app.core.execution.errors import DependencyError, DependencyErrorCode, ExecutionState
 from app.core.execution.policy import ExecutionPolicy
@@ -312,7 +313,9 @@ class CallRunner:
         self._finish_requested = True
         self.stop_admission()
         if self._active == 0:
-            await finalizer()
+            result = finalizer()
+            if inspect.isawaitable(result):
+                await result
         else:
             self.when_idle(finalizer)
 
@@ -358,15 +361,26 @@ class CallRunner:
             await self._blocking.aclose()
         self._closed = True
 
-    async def run_async(self, operation: Callable[[], Awaitable[T] | T]) -> T:
+    async def _admit(self, blocking: bool, write: bool) -> None:
+        evidence = active_write() if write else None
+        try:
+            await self._acquire(blocking)
+        except asyncio.CancelledError:
+            if evidence is not None:
+                evidence.cancelled_before_dispatch = True
+            raise
+
+    async def run_async(self, operation: Callable[[], Awaitable[T] | T], *, write: bool = False) -> T:
         """Create and await the operation only after a concurrency slot is won."""
         token, deadline = self._begin_budget()
         try:
-            await self._acquire(False)
+            await self._admit(False, write)
             try:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise _timeout_error(not_sent=True)
+                if write:
+                    record_write_dispatch()
                 result = operation()
                 if not inspect.isawaitable(result):
                     return result
@@ -392,18 +406,21 @@ class CallRunner:
             if token is not None:
                 _deadline.reset(token)
 
-    async def run_blocking(self, operation: Callable[[], T]) -> T:
+    async def run_blocking(self, operation: Callable[[], T], *, write: bool = False) -> T:
         """Run a blocking call on a bounded thread; late work still owns its slot."""
         token, deadline = self._begin_budget()
         try:
-            await self._acquire(True)
+            await self._admit(True, write)
             state: dict[str, Any] = {
                 "abandoned": False,
                 "released": False,
-                "done": False,
-                "value": None,
-                "error": None,
             }
+
+            def release() -> None:
+                if not state["released"]:
+                    state["released"] = True
+                    self._release_capacity()
+
             try:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -412,14 +429,11 @@ class CallRunner:
                     self._blocking = BlockingExecutor(
                         self._blocking_worker_count(), name=f"{self.name}-blocking"
                     )
+                if write:
+                    record_write_dispatch()
                 future = self._blocking.submit(operation)
                 loop = asyncio.get_running_loop()
                 event = asyncio.Event()
-
-                def release() -> None:
-                    if not state["released"]:
-                        state["released"] = True
-                        self._release_capacity()
 
                 def finish() -> None:
                     event.set()
@@ -428,15 +442,9 @@ class CallRunner:
 
                 def done_callback(done) -> None:
                     try:
-                        state["value"] = done.result()
-                    except BaseException as exc:  # noqa: BLE001 - consumed late errors
-                        state["error"] = exc
-                    state["done"] = True
-                    try:
                         loop.call_soon_threadsafe(finish)
                     except RuntimeError:
-                        # The loop closed while the thread kept running. The result is
-                        # already consumed here, so Python reports no unhandled future error.
+                        # The loop closed while the worker thread was still running.
                         if state["abandoned"] and not state["released"]:
                             state["released"] = True
                             self._active = max(0, self._active - 1)
@@ -456,9 +464,7 @@ class CallRunner:
                     if future.cancel():
                         release()
                     raise
-                if state["error"] is not None:
-                    raise state["error"]
-                return state["value"]
+                return future.result()
             finally:
                 if not state["abandoned"] and not state["released"]:
                     release()

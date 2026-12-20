@@ -9,14 +9,13 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
 import sys
 import tarfile
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -31,7 +30,8 @@ if str(ROOT / "src") not in sys.path:
 
 from scripts.build_artifact import release_files  # noqa: E402
 
-EXTERNAL_TOKEN = "protocol-test-token"
+EXTERNAL_TOKEN = secrets.token_hex(24)
+SECRET = secrets.token_hex(32)
 EXTERNAL_CLIENT_PROBE = ROOT / "examples/equipment/external_client_probe.py"
 
 BLOCKED_ENV = (
@@ -64,6 +64,8 @@ def _environment(root: Path) -> dict[str, str]:
         if not key.upper().startswith(BLOCKED_ENV)
     }
     env.update(
+        MCP_DELEGATION_SECRET=SECRET,
+        NACOS_ENABLED="false", NACOS_REQUIRED="false",
         PYTHONPATH=str(root / "src"),
         PYTHONUTF8="1",
         PYTHONDONTWRITEBYTECODE="1",
@@ -74,9 +76,27 @@ def _environment(root: Path) -> dict[str, str]:
     return env
 
 
+def _check_output(text: str) -> None:
+    if SECRET in text or EXTERNAL_TOKEN in text or re.search(r"eyJ[\w-]+\.[\w-]+\.[\w-]+", text):
+        raise RuntimeError("Credential detected in verification output. Output withheld.")
+
+
+def _checked_run(command: list[str], root: Path, env: dict[str, str]) -> None:
+    result = subprocess.run(
+        command, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        encoding="utf-8", errors="replace",
+    )
+    _check_output(result.stdout)
+    print(result.stdout, end="", flush=True)
+    result.check_returncode()
+
+
 def _run(root: Path, *args: object) -> None:
     print(">", *args, flush=True)
-    subprocess.run([str(arg) for arg in args], cwd=root, env=_environment(root), check=True)
+    env = _environment(root)
+    if any("build." in str(arg) for arg in args):
+        env.pop("MCP_DELEGATION_SECRET")
+    _checked_run([str(arg) for arg in args], root, env)
 
 
 def _entry(root: Path, action: str, *args: str) -> None:
@@ -150,7 +170,7 @@ def _enable_example(root: Path) -> None:
     for environment in ("local", "test", "production"):
         path = root / f".env.{environment}"
         text = path.read_text(encoding="utf-8")
-        text = re.sub(r"(?m)^APP_SERVICE_VERSION=.*$", "APP_SERVICE_VERSION=1.3", text)
+        text = re.sub(r"(?m)^APP_SERVICE_VERSION=.*$", "APP_SERVICE_VERSION=1.4", text)
         path.write_text(text, encoding="utf-8")
     _run(root, sys.executable, "-I", "scripts/template.py", "check")
 
@@ -166,6 +186,7 @@ import httpx
 repo = Path(os.environ["VERIFY_REPO_ROOT"]).resolve()
 sys.path.insert(0, str(repo))
 from tests.support.protocol import client_session, running_server
+from tests.support.signing import equipment_meta
 
 
 async def probe() -> None:
@@ -181,17 +202,20 @@ async def probe() -> None:
             assert (await http.post(url, json={})).status_code == 401
         async with client_session(url, app.title) as session:
             tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-            assert set(tools) == {"status", "alarms"}
+            assert set(tools) == {"status", "alarms", "acknowledge_alarm", "get_operation_receipt"}
+            async def read(name, args):
+                meta = equipment_meta(os.environ["MCP_DELEGATION_SECRET"])
+                return await session.call_tool(name, args, meta=meta)
             assert tools["status"].inputSchema["additionalProperties"] is False
             assert tools["alarms"].inputSchema["additionalProperties"] is False
-            status = await session.call_tool(
+            status = await read(
                 "status", {"workshop_id": "W01", "device_id": "A08"}
             )
             assert not status.isError
             assert status.content == []
             assert status.structuredContent["status"] == "主轴温度异常"
             assert status.structuredContent["result_meta"]["sources"][0]["code"] == "equipment_mock"
-            alarms = await session.call_tool(
+            alarms = await read(
                 "alarms", {"workshop_id": "W01", "device_id": "A08"}
             )
             assert not alarms.isError
@@ -199,7 +223,7 @@ async def probe() -> None:
             assert alarms.structuredContent["count"] == 4
             assert alarms.structuredContent["total"] == 4
             assert alarms.structuredContent["truncated"] is False
-            rejected = await session.call_tool(
+            rejected = await read(
                 "alarms",
                 {"workshop_id": "W01", "device_id": "A08", "limit": 1},
             )
@@ -236,6 +260,8 @@ def _verify_archive(derived: Path, temp: Path) -> Path:
     lines = [line.split("  ", 1) for line in manifest.splitlines()]
     assert {name for _digest, name in lines} == set(files)
     for digest_line, name in lines:
+        assert SECRET.encode() not in files[name].read_bytes()
+        assert EXTERNAL_TOKEN.encode() not in files[name].read_bytes()
         assert hashlib.sha256(files[name].read_bytes()).hexdigest() == digest_line, name
     assert "src/app/modules/equipment/module.py" in files
     assert "src/app/modules/equipment/mock/data.py" in files
@@ -255,13 +281,25 @@ def _probe_release(release: Path, temp: Path) -> None:
     env["NACOS_ENABLED"] = "false"
     env["NACOS_REQUIRED"] = "false"
     print(">", sys.executable, probe, flush=True)
-    subprocess.run([sys.executable, str(probe)], cwd=release, env=env, check=True)
+    _checked_run([sys.executable, str(probe)], release, env)
 
 
 SERVER_RUNNER_SOURCE = r"""
 import sys
 
 import uvicorn
+
+import os
+if os.environ.get("VERIFY_SLOW_MOCK") == "1":
+    import asyncio
+    import httpx
+    from app.modules.equipment import resources
+
+    async def delayed(request):
+        await asyncio.sleep(15)
+        return httpx.Response(504)
+
+    resources.build_mock_transport = lambda: httpx.MockTransport(delayed)
 
 from app.main import app
 
@@ -305,9 +343,9 @@ def _start_external_server(root: Path, env: dict[str, str], temp: Path, label: s
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise RuntimeError(
-                f"external server exited early: {log_path.read_text(encoding='utf-8')[-2000:]}"
-            )
+            log = log_path.read_text(encoding="utf-8")
+            _check_output(log)
+            raise RuntimeError(f"external server exited early: {log[-2000:]}")
         try:
             response = httpx.get(f"{root_url}/health/readiness", timeout=1, trust_env=False)
             if response.status_code == 200:
@@ -336,10 +374,13 @@ def _run_external_client(external_python: Path, args: list[str], *, timeout: flo
         for key, value in os.environ.items()
         if key.upper() not in {"PYTHONPATH", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"}
     }
+    env.update(MCP_DELEGATION_SECRET=SECRET, SECURITY_BEARER_TOKEN=EXTERNAL_TOKEN)
     command = [str(external_python), str(EXTERNAL_CLIENT_PROBE), *args]
     result = subprocess.run(
         command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout
     )
+    _check_output(result.stdout)
+    _check_output(result.stderr)
     if result.returncode != 0:
         raise RuntimeError(
             "external client probe failed:\n"
@@ -425,27 +466,6 @@ def _build_fault_probe_app():
     return app
 
 
-class _SlowEquipmentUpstream(BaseHTTPRequestHandler):
-    delay_seconds = 15.0
-
-    def do_GET(self):
-        time.sleep(self.delay_seconds)
-        body = json.dumps(
-            {"workshop_id": "W01", "device_id": "A08", "status": "too slow"}
-        ).encode("utf-8")
-        try:
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-        except OSError:
-            pass
-
-    def log_message(self, *_args):
-        return
-
-
 def _verify_external_client(external_python: Path, release: Path, temp: Path) -> dict:
     if not external_python.is_file():
         raise ValueError(f"external client interpreter is not a file: {external_python}")
@@ -466,7 +486,7 @@ def _verify_external_client(external_python: Path, release: Path, temp: Path) ->
     evidence: dict = {"server_sdk": server_sdk, "definition_version": definition_version}
 
     # T51 + T52: real static direct connection through the Agent 2.3.0 Client.
-    server, root_url, _ = _start_external_server(
+    server, root_url, server_log = _start_external_server(
         release,
         _server_env(release),
         temp,
@@ -476,7 +496,7 @@ def _verify_external_client(external_python: Path, release: Path, temp: Path) ->
         standard = _run_external_client(
             external_python,
             [
-                "--url", root_url + "/mcp", "--token", EXTERNAL_TOKEN,
+                "--url", root_url + "/mcp",
                 "--suite", "standard",
                 "--definition-version", definition_version,
                 "--service-name", service_name,
@@ -486,10 +506,11 @@ def _verify_external_client(external_python: Path, release: Path, temp: Path) ->
         assert standard["client_sdk"] == "2.3.0"
         assert standard["definition_version"] == definition_version
         assert standard["protocol_version"] == "2025-11-25"
-        assert standard["client_call_counts"] == {"status": 1, "alarms": 4}
+        assert standard["client_call_counts"] == {"status": 1, "alarms": 4, "acknowledge_alarm": 2, "get_operation_receipt": 1}
         evidence["standard"] = standard
     finally:
         _stop_external_server(server)
+        _check_output(server_log.read_text(encoding="utf-8"))
 
     # T53: malformed metadata and missing success data must not be read as success.
     from tests.support.protocol import running_server
@@ -499,7 +520,7 @@ def _verify_external_client(external_python: Path, release: Path, temp: Path) ->
         root_url = mcp_url.removesuffix("/mcp")
         faults = _run_external_client(
             external_python,
-            ["--url", mcp_url, "--token", EXTERNAL_TOKEN, "--suite", "faults"],
+            ["--url", mcp_url, "--suite", "faults"],
         )
         assert faults["client_call_counts"] == {
             "fault_missing_metadata": 1,
@@ -511,52 +532,33 @@ def _verify_external_client(external_python: Path, release: Path, temp: Path) ->
 
     # Two distinct timeouts: service dependency timeout at the default 10s budget
     # and a client-first abort at 1s while the Agent budget stays 20s.
-    upstream = ThreadingHTTPServer(("127.0.0.1", 0), _SlowEquipmentUpstream)
-    upstream.daemon_threads = True
-    threading.Thread(
-        target=upstream.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
-    ).start()
+    timeout_server, timeout_root, timeout_log = _start_external_server(
+        release, _server_env(release, VERIFY_SLOW_MOCK="1"), temp, "timeouts"
+    )
     try:
-        slow_url = f"http://127.0.0.1:{upstream.server_address[1]}"
-        timeout_server, timeout_root, _ = _start_external_server(
-            release,
-            _server_env(
-                release,
-                EQUIPMENT_SOURCE="http",
-                EQUIPMENT_HTTP_MOCK_ENABLED="false",
-                EQUIPMENT_BASE_URL=slow_url,
-                EQUIPMENT_API_TOKEN="verify-upstream-token",
-            ),
-            temp,
-            "timeouts",
+        timeout_evidence = _run_external_client(
+            external_python,
+            [
+                "--url", timeout_root + "/mcp",
+                "--suite", "timeouts",
+                "--dependency-budget", "10",
+                "--agent-budget", "20",
+                "--client-timeout", "1",
+            ],
+            timeout=120,
         )
-        try:
-            timeout_evidence = _run_external_client(
-                external_python,
-                [
-                    "--url", timeout_root + "/mcp", "--token", EXTERNAL_TOKEN,
-                    "--suite", "timeouts",
-                    "--dependency-budget", "10",
-                    "--agent-budget", "20",
-                    "--client-timeout", "1",
-                ],
-                timeout=120,
-            )
-            assert timeout_evidence["client_call_counts"] == {"alarms": 2}
-            evidence["timeouts"] = timeout_evidence
-        finally:
-            _stop_external_server(timeout_server)
+        assert timeout_evidence["client_call_counts"] == {"alarms": 2}
+        evidence["timeouts"] = timeout_evidence
     finally:
-        upstream.shutdown()
-        upstream.server_close()
-
+        _stop_external_server(timeout_server)
+        _check_output(timeout_log.read_text(encoding="utf-8"))
     evidence_path = temp / "external-client-evidence.json"
     evidence_path.write_text(
         json.dumps(evidence, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     print("EXTERNAL_CLIENT_EVIDENCE " + json.dumps(evidence, ensure_ascii=False))
-    print("External client 2.3.0 probe passed for T51–T53.")
+    print("External client 2.3.0 probe passed for MCP-04 T51–T53 and MCP-05 T44.")
     return evidence
 
 

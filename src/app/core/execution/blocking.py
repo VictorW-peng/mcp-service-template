@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 import threading
 from typing import TypeVar
 
@@ -44,7 +45,8 @@ class BlockingExecutor:
                 raise RuntimeError("blocking executor is closed")
             self._pending += 1
         try:
-            return self._pool.submit(self._run, operation)
+            # One snapshot per submission, restored before this worker is reused.
+            return self._pool.submit(copy_context().run, self._run, operation)
         except BaseException:
             self._work_finished()
             raise

@@ -267,7 +267,7 @@ python scripts/verify_nacos.py \
 
 HTTP、异步 SDK、同步 SDK 和受控查询分别使用 `HttpClient`、`CallRunner.run_async`、`CallRunner.run_blocking`、`QueryLimits`。一次业务调用可用 `async with runner.budget():` 共享同一个截止时间，内层不能续期。新增的 `MCP_*` 公共配置（含 `MCP_MAX_OUTPUT_BYTES`）及硬上限见[使用与配置指南](guide.md)。
 
-模板根级 `examples/equipment/` 提供完整的设备巡检示例和启用步骤：它默认不注册、不入包，只有复制到自己派生工程的 `src/app/modules/` 并合并三份环境配置后才启用。示例使用 `equipment` 服务名、定义版本 `1.3`（软件版本仍为 1.0.0）、`status` 与 `alarms` 两个只读工具；`EQUIPMENT_SOURCE` 可在 `http`、`async_sdk`、`sync_sdk`、`query` 间切换，模拟数据只允许 `APP_ENV=local`。成功结果带 `result_meta` 且 `content=[]`，`alarms` 用 `ListResult` 完整性字段，失败用 `_meta["app/tool_error"]` 公共码；从 1.2 升级的输出差异与回退见[结果契约](results.md)。在模板仓库运行 `.venv/bin/python examples/equipment/verify.py` 会独立验收启用、快照、构建和解包调用；详见[设备示例](../examples/equipment/README.md)。
+模板根级 `examples/equipment/` 提供完整的设备巡检示例和启用步骤：它默认不注册、不入包，只有复制到自己派生工程的 `src/app/modules/` 并合并三份环境配置后才启用。示例使用 `equipment` 服务名、定义版本 `1.4`（软件版本仍为 1.0.0）。按[访问控制](access.md)配置委托和确认后，可用 `status`、`alarms`、`acknowledge_alarm` 和 `get_operation_receipt`；`EQUIPMENT_SOURCE` 可在 `http`、`async_sdk`、`sync_sdk`、`query` 间切换，模拟数据只允许 `APP_ENV=local`。成功结果带 `result_meta` 且 `content=[]`，`alarms` 用 `ListResult` 完整性字段，失败用 `_meta["app/tool_error"]` 公共码；从 1.2 升级的输出差异与回退见[结果契约](results.md)。在模板仓库运行 `.venv/bin/python examples/equipment/verify.py` 会独立验收启用、快照、构建和解包调用；详见[设备示例](../examples/equipment/README.md)。
 
 ## 一页速查
 

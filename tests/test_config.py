@@ -126,27 +126,6 @@ def test_file_environment_must_match_even_with_process_override(tmp_path, monkey
         load_settings()
 
 
-def test_registered_endpoint_must_be_allowed_by_the_transport():
-    with pytest.raises(ValidationError, match="MCP_ALLOWED_HOSTS"):
-        Settings(
-            security_bearer_token="t",
-            nacos_enabled=True,
-            nacos_public_host="10.0.0.20",
-        )
-
-
-def test_registered_endpoint_port_follows_the_listening_port():
-    settings = Settings(
-        security_bearer_token="t",
-        nacos_enabled=True,
-        nacos_public_host="10.0.0.20",
-        mcp_allowed_hosts=["127.0.0.1:*", "10.0.0.20:*"],
-    )
-    assert settings.nacos_endpoint_port == settings.server_port
-    explicit = settings.model_copy(update={"nacos_public_port": 30080})
-    assert explicit.nacos_endpoint_port == 30080
-
-
 def test_service_identity_can_be_overridden_without_renaming_project(monkeypatch):
     monkeypatch.setenv("APP_SERVICE_NAME", "2-warehouse.mcp")
     monkeypatch.setenv("APP_SERVICE_VERSION", "1.2.4")
@@ -171,3 +150,11 @@ def test_default_identity_follows_project_metadata(monkeypatch):
     settings = Settings()
     assert settings.app_service_name == project["name"]
     assert settings.app_service_version == project["version"]
+
+
+def test_standard_environments_disable_registration():
+    from pathlib import Path
+    from app.core.environment import standard_files
+
+    for file in standard_files(Path(__file__).resolve().parents[1]):
+        assert file.values["NACOS_ENABLED"] == file.values["NACOS_REQUIRED"] == "false"

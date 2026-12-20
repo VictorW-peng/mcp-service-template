@@ -37,5 +37,6 @@ async def probe():
 
 
 if __name__ == "__main__":
+    sys.modules["v2.nacos"] = None  # Even an installed SDK must stay unused.
     with forbid_nacos():
         asyncio.run(probe())

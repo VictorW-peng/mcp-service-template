@@ -1,6 +1,165 @@
 {
-  "definition_version": "1.3",
+  "definition_version": "1.4",
   "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "确认指定设备的一条模拟告警。需要用户确认和稳定操作标识，结果未知时先查回执。\n\n维护模块：equipment",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "alarm_ref": {
+            "description": "告警事件引用。",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Alarm Ref",
+            "type": "string"
+          },
+          "device_id": {
+            "description": "设备编号，只能是 A08 或 B09。",
+            "minLength": 1,
+            "title": "Device Id",
+            "type": "string"
+          },
+          "workshop_id": {
+            "description": "车间编号，只能是 W01。",
+            "minLength": 1,
+            "title": "Workshop Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alarm_ref",
+          "device_id",
+          "workshop_id"
+        ],
+        "title": "acknowledge_alarmArguments",
+        "type": "object"
+      },
+      "name": "acknowledge_alarm",
+      "outputSchema": {
+        "$defs": {
+          "ResultMeta": {
+            "additionalProperties": false,
+            "description": "Public provenance and invocation identity attached to one successful result.",
+            "properties": {
+              "data_time": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "可信业务数据时间（ISO 8601，带时区）；证据不明时为 null，不用请求时间代替。",
+                "title": "Data Time"
+              },
+              "generated_at": {
+                "description": "模板生成本次结果的 UTC 时间（ISO 8601，带时区）。",
+                "format": "date-time",
+                "title": "Generated At",
+                "type": "string"
+              },
+              "request_id": {
+                "description": "服务端为本次工具调用生成的公开追溯标识，不取自调用方请求。",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "title": "Request Id",
+                "type": "string"
+              },
+              "source_ref": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "业务审核过的可选公开引用；未知时为 null，禁止内部主键或签名地址。",
+                "title": "Source Ref"
+              },
+              "sources": {
+                "description": "产生本次数据的业务来源，至少 1 项，按声明顺序排列。",
+                "items": {
+                  "$ref": "#/$defs/ResultSource"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Sources",
+                "type": "array"
+              }
+            },
+            "required": [
+              "data_time",
+              "generated_at",
+              "request_id",
+              "sources"
+            ],
+            "title": "ResultMeta",
+            "type": "object"
+          },
+          "ResultSource": {
+            "additionalProperties": false,
+            "description": "One public business-system identity; never a technical adapter address.",
+            "properties": {
+              "code": {
+                "description": "业务系统的稳定公开标识，非空，最多 64 个字符。",
+                "maxLength": 64,
+                "minLength": 1,
+                "title": "Code",
+                "type": "string"
+              },
+              "name": {
+                "description": "业务系统的公开名称，非空，最多 128 个字符。",
+                "maxLength": 128,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "name"
+            ],
+            "title": "ResultSource",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "acknowledged": {
+            "const": true,
+            "title": "Acknowledged",
+            "type": "boolean"
+          },
+          "alarm_ref": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Alarm Ref",
+            "type": "string"
+          },
+          "result_meta": {
+            "$ref": "#/$defs/ResultMeta"
+          }
+        },
+        "required": [
+          "acknowledged",
+          "alarm_ref",
+          "result_meta"
+        ],
+        "title": "AcknowledgeAlarmResult",
+        "type": "object"
+      },
+      "title": null
+    },
     {
       "annotations": {
         "destructiveHint": false,
@@ -8,7 +167,7 @@
         "openWorldHint": true,
         "readOnlyHint": true
       },
-      "description": "用途：查询指定设备当前可公开的告警，供模型按需向用户解释。\n对象：W01/A08、W01/B09 的告警；只读，仅返回 alarm_code、level、message、occurred_at。\n边界：仅接受 workshop_id 与 device_id，不接受地址、SQL、分页或限额参数；范围外返回 ACCESS_DENIED。\n单位与限额：count 单位为条且等于 items 长度，total 为同范围可信总数，truncated 表示还有未交付记录；最多返回 100 条，超出时以 row_limit 截断。单次调用总预算 10 秒。\n\n维护模块：equipment",
+      "description": "用途：查询指定设备当前可公开的告警，供模型按需向用户解释。\n对象：W01/A08、W01/B09 的告警；只读，仅返回 alarm_ref、alarm_code、level、message、occurred_at。\n边界：仅接受 workshop_id 与 device_id，不接受地址、SQL、分页或限额参数；范围外返回 ACCESS_DENIED。\n单位与限额：count 单位为条且等于 items 长度，total 为同范围可信总数，truncated 表示还有未交付记录；最多返回 100 条，超出时以 row_limit 截断。单次调用总预算 10 秒。\n\n维护模块：equipment",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -44,6 +203,12 @@
                 "title": "Alarm Code",
                 "type": "string"
               },
+              "alarm_ref": {
+                "description": "单次告警的公开引用。",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                "title": "Alarm Ref",
+                "type": "string"
+              },
               "level": {
                 "description": "告警级别。",
                 "minLength": 1,
@@ -65,6 +230,7 @@
             },
             "required": [
               "alarm_code",
+              "alarm_ref",
               "level",
               "message",
               "occurred_at"
@@ -236,6 +402,214 @@
         "type": "object"
       },
       "title": "查询设备告警"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": true
+      },
+      "description": "查询当前主体的操作回执。未找到不能推断未执行，请人工核实，禁止自动重试。\n\n维护模块：equipment",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "description": "待核验的操作标识。",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "title": "Operation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id"
+        ],
+        "title": "get_operation_receiptArguments",
+        "type": "object"
+      },
+      "name": "get_operation_receipt",
+      "outputSchema": {
+        "$defs": {
+          "ExecutionState": {
+            "description": "What this MCP service can prove about the upstream request.",
+            "enum": [
+              "completed",
+              "not_sent",
+              "rejected",
+              "unknown"
+            ],
+            "title": "ExecutionState",
+            "type": "string"
+          },
+          "OperationReceipt": {
+            "additionalProperties": false,
+            "properties": {
+              "business_reference": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Business Reference"
+              },
+              "execution_state": {
+                "$ref": "#/$defs/ExecutionState"
+              },
+              "operation_id": {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "public_message": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Public Message"
+              },
+              "recorded_at": {
+                "format": "date-time",
+                "title": "Recorded At",
+                "type": "string"
+              }
+            },
+            "required": [
+              "execution_state",
+              "operation_id",
+              "recorded_at"
+            ],
+            "title": "OperationReceipt",
+            "type": "object"
+          },
+          "ResultMeta": {
+            "additionalProperties": false,
+            "description": "Public provenance and invocation identity attached to one successful result.",
+            "properties": {
+              "data_time": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "可信业务数据时间（ISO 8601，带时区）；证据不明时为 null，不用请求时间代替。",
+                "title": "Data Time"
+              },
+              "generated_at": {
+                "description": "模板生成本次结果的 UTC 时间（ISO 8601，带时区）。",
+                "format": "date-time",
+                "title": "Generated At",
+                "type": "string"
+              },
+              "request_id": {
+                "description": "服务端为本次工具调用生成的公开追溯标识，不取自调用方请求。",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "title": "Request Id",
+                "type": "string"
+              },
+              "source_ref": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "业务审核过的可选公开引用；未知时为 null，禁止内部主键或签名地址。",
+                "title": "Source Ref"
+              },
+              "sources": {
+                "description": "产生本次数据的业务来源，至少 1 项，按声明顺序排列。",
+                "items": {
+                  "$ref": "#/$defs/ResultSource"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Sources",
+                "type": "array"
+              }
+            },
+            "required": [
+              "data_time",
+              "generated_at",
+              "request_id",
+              "sources"
+            ],
+            "title": "ResultMeta",
+            "type": "object"
+          },
+          "ResultSource": {
+            "additionalProperties": false,
+            "description": "One public business-system identity; never a technical adapter address.",
+            "properties": {
+              "code": {
+                "description": "业务系统的稳定公开标识，非空，最多 64 个字符。",
+                "maxLength": 64,
+                "minLength": 1,
+                "title": "Code",
+                "type": "string"
+              },
+              "name": {
+                "description": "业务系统的公开名称，非空，最多 128 个字符。",
+                "maxLength": 128,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "name"
+            ],
+            "title": "ResultSource",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "found": {
+            "title": "Found",
+            "type": "boolean"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/OperationReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result_meta": {
+            "$ref": "#/$defs/ResultMeta"
+          }
+        },
+        "required": [
+          "found",
+          "receipt",
+          "result_meta"
+        ],
+        "title": "OperationReceiptResult",
+        "type": "object"
+      },
+      "title": null
     },
     {
       "annotations": {

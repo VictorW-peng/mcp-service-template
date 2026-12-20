@@ -1,3 +1,4 @@
+import secrets
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,7 +10,7 @@ SOURCES = ("http", "async_sdk", "sync_sdk", "query")
 
 
 def local_settings(**overrides):
-    values = {"security_bearer_token": "protocol-test-token", "nacos_enabled": False}
+    values = {"mcp_delegation_secret":secrets.token_hex(32), "security_bearer_token": "protocol-test-token", "nacos_enabled": False}
     values.update(overrides)
     return Settings(**values)
 
@@ -31,6 +32,7 @@ def test_each_local_source_starts_the_single_equipment_gateway(source, monkeypat
         payload = response.json()
         assert payload["modules"] == ["equipment"]
         assert payload["capabilities"] == {
+            "equipment.operations":"ready",
             "equipment.gateway": "ready",
             "nacos": "disabled",
         }
@@ -75,8 +77,8 @@ def test_local_http_without_mock_requires_base_url_and_token(monkeypatch):
     with pytest.raises(ValueError, match="EQUIPMENT_API_TOKEN"):
         create_app(local_settings())
     monkeypatch.setenv("EQUIPMENT_API_TOKEN", "private-token")
-    app = create_app(local_settings())
-    assert app.state.execution_policy.timeout_seconds == 10
+    with pytest.raises(ValueError, match="local mock"):
+        create_app(local_settings())
 
 
 @pytest.mark.parametrize("environment", ["test", "production"])
@@ -107,8 +109,8 @@ def test_non_local_http_requires_configuration_and_never_falls_back(monkeypatch)
         create_app(settings)
     monkeypatch.setenv("EQUIPMENT_BASE_URL", "https://api.example.test")
     monkeypatch.setenv("EQUIPMENT_API_TOKEN", "token")
-    app = create_app(settings)
-    assert app.state.execution_policy.timeout_seconds == 10
+    with pytest.raises(ValueError, match="local mock"):
+        create_app(settings)
 
 
 def test_invalid_base_url_with_credentials_is_rejected_without_echo(monkeypatch):

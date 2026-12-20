@@ -10,6 +10,8 @@
 
 公开的 `tools/list` 契约变化必须提升 `APP_SERVICE_VERSION`。发布前运行 `python scripts/contract_snapshot.py` 检查 `tests/contracts/demo-tools.json`；默认只输出 diff 并以非零退出，审阅后用 `--write` 显式更新。输入契约的规范化和比较位于 `app.core.tool_contract`，不依赖 Nacos；同版本注册时继续比较完整的规范化输入定义，嵌套字段和枚举变化也会被拒绝。
 
+受限工具声明 `access=ToolAccessPolicy(...)`。写工具必须有动态授权、操作 ID、显式确认选择和源端幂等。返回值、回执和迁移见[访问控制](access.md)。
+
 ## 从原有装配方式迁移
 
 - 将 `modules/registry.py` 的 `MODULES` 移至 `modules/application.py`，改用 `application = BusinessApp(modules=(... ,))`。原 `Module` 改成 `ModuleDefinition`，测试从 `modules=` 迁至 `business=`。空清单用 `BusinessApp()`，只有 local 环境允许零工具。
@@ -88,12 +90,12 @@ application = BusinessApp(modules=(stock,), register_shared_resources=shared)
 
 ## 工具结果、错误与数据量控制（MCP-04）
 
-未传 `result=ToolResultPolicy(...)` 的工具保持原成功文本路径与 `PublicToolError` 兼容行为，默认 Demo 快照仍为 0.2.0。启用结果处理后，装饰器还要求 `structured_output=True`：返回类型必须是指名的 Pydantic 模型，所有公开模型（含嵌套）设置 `extra="forbid"`；`dict`、`Any` 等无受控值类型的字段在装配阶段被拒绝；`query_limits` 只能用于具名 `ListResult` 子类；`max_output_bytes` 只能收紧。`ModuleContext.results` 是有效 `ResultPolicy`，模块可用 `ModuleDefinition(..., result_max_bytes=lambda settings: ...)` 按已加载配置收紧，`ToolResultPolicy.max_output_bytes` 可再收紧；非法值或放宽都会装配失败。
+未声明 `access` 或 `result` 的公开只读工具保持原成功文本路径与 `PublicToolError` 兼容行为，默认 Demo 快照仍为 0.2.0。启用结果处理后，装饰器还要求 `structured_output=True`：返回类型必须是指名的 Pydantic 模型，所有公开模型（含嵌套）设置 `extra="forbid"`；`dict`、`Any` 等无受控值类型的字段在装配阶段被拒绝；`query_limits` 只能用于具名 `ListResult` 子类；`max_output_bytes` 只能收紧。`ModuleContext.results` 是有效 `ResultPolicy`，模块可用 `ModuleDefinition(..., result_max_bytes=lambda settings: ...)` 按已加载配置收紧，`ToolResultPolicy.max_output_bytes` 可再收紧；非法值或放宽都会装配失败。
 
 成功结果 `content=[]`（显式安全摘要例外），`structuredContent` 顶层是业务字段与 `result_meta`；`build_result_meta(*, sources, data_time, source_ref=None)` 从调用上下文读取服务端生成的 `request_id` 并生成 UTC `generated_at`。业务只传可信 `sources` 与 `data_time`（未知必须 null），不把事件时间当数据时间。列表模型继承 `ListResult[T]`，必须满足 `count == len(items)`、完整列表 `total == count`、部分列表原因只能是 `row_limit` / `size_limit` / `pagination` 等不变量；`PageInfo` 只声明在有安全续读处。`QueryLimits` 同一份既给 Service 也给 `ToolResultPolicy(query_limits=...)`；未显式允许 `truncate` 时不得交付不完整结果。
 
 `MCP_MAX_OUTPUT_BYTES` 默认 65536、硬上限 1048576。按最终成功 `CallToolResult` 的紧凑 UTF-8 序列化计量（含 `content`、`structuredContent`、`isError` 和实际附加 `_meta`，不含 JSON-RPC），保留业务对象里的显式 null。超限时仅对显式 truncate 的列表按原顺序保留最长完整前缀并记 `size_limit`（`total` 保留可信原值），否则 `OUTPUT_TOO_LARGE`；不能返回空集充数。可选 `summary_builder` 只接收最终公开结果深拷贝、只调用一次，仅摘要导致超限就丢弃；摘要异常走内部错误。
 
-失败是 `isError=true`、恰好一个安全文本块，不携带成功 `structuredContent`；机器可读信息在协议 `_meta["app/tool_error"]`：`code`、`execution_state`、`request_id`、`business_code`。公共码覆盖 `INVALID_ARGUMENT`、`ACCESS_DENIED`、`LIMIT_EXCEEDED`、`CONCURRENCY_EXCEEDED`、`DEPENDENCY_TIMEOUT`、`DEPENDENCY_UNAVAILABLE`、`DEPENDENCY_REJECTED`、`DEPENDENCY_INVALID_RESPONSE`、`OUTPUT_TOO_LARGE`、`BUSINESS_ERROR`、`INTERNAL_ERROR`。`DependencyError` / `CapabilityUnavailableError` 按源码和执行状态映射，业务规则用 `BusinessError`；未预期异常固定通用提示，不回显异常文本。阶段须区分严格输入、SDK 入参、业务执行和输出校验，不能仅凭 `ValidationError` 判为参数错误。
+失败是 `isError=true`、恰好一个安全文本块，不携带成功 `structuredContent`；机器可读信息在协议 `_meta["app/tool_error"]`：`code`、`execution_state`、`request_id`、`business_code`。公共码覆盖 `UNAUTHENTICATED`、`CONFIRMATION_REQUIRED`、`CONFIRMATION_INVALID`、`OPERATION_CONFLICT`、`INVALID_ARGUMENT`、`ACCESS_DENIED`、`LIMIT_EXCEEDED`、`CONCURRENCY_EXCEEDED`、`DEPENDENCY_TIMEOUT`、`DEPENDENCY_UNAVAILABLE`、`DEPENDENCY_REJECTED`、`DEPENDENCY_INVALID_RESPONSE`、`OUTPUT_TOO_LARGE`、`BUSINESS_ERROR`、`INTERNAL_ERROR`。`DependencyError` / `CapabilityUnavailableError` 按源码和执行状态映射，业务规则用 `BusinessError`；未预期异常固定通用提示，不回显异常文本。阶段须区分严格输入、SDK 入参、业务执行和输出校验，不能仅凭 `ValidationError` 判为参数错误。
 
 `OutputPolicy.apply(result, context)` 只能收窄同一公开模型，不能改 `result_meta` 或增加字段。`OutputContext` 仅含 `tool_name`、`request_id` 与可信授权边界提供的 `scope`（`app.core.request_context.result_scope`，默认 None）；缺少可信依据时受限策略必须拒绝。日志侧对 SDK 可能带载荷的 warning/error 与非法信封错误做记录级清洗；完整规则、公共码表和设备 1.3 迁移见[工具结果、错误与数据量控制](results.md)。

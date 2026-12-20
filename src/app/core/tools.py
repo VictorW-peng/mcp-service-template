@@ -13,6 +13,16 @@ from mcp.shared.exceptions import UrlElicitationRequiredError
 from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 
+from app.core.access.context import AccessCall, AccessFacts, access_call, isolated_call
+from app.core.access.control import AccessControl, denied
+from app.core.access.models import OperationConflictError
+from app.core.access.policy import ToolAccessPolicy, validate_access
+from app.core.execution.errors import DependencyError, ExecutionState
+from app.core.results.errors import (
+    PublicErrorCode,
+    internal_failure,
+    with_execution_state,
+)
 from app.core.resources import CapabilityUnavailableError
 from app.core.request_context import request_id as transport_request_id
 from app.core.results.output import return_model_for
@@ -38,6 +48,8 @@ class _StrictInput:
 class ServiceMCP(FastMCP):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.policies: dict[str, ToolAccessPolicy] = {}
+        self._access: AccessControl | None = None
         self._strict_inputs: dict[str, _StrictInput] = {}
         self._result_processors: dict[str, ResultProcessor] = {}
 
@@ -76,38 +88,90 @@ class ServiceMCP(FastMCP):
                 raise ToolError("Invalid tool arguments") from None
             raise ToolError("Tool unavailable or execution failed") from None
 
+    def configure_access(self, settings, verifier):
+        if self.policies:
+            self._access = AccessControl(settings, verifier, self.policies.values())
+
+    @property
+    def access(self) -> AccessControl:
+        if self._access is None:
+            raise internal_failure(ExecutionState.NOT_SENT)
+        return self._access
+
+    def call_metadata(self):
+        try:
+            meta = self.get_context().request_context.meta
+        except (ValueError, LookupError):
+            return {}
+        return (meta.model_extra or {}) if meta is not None else {}
+
+    def observe_access(self, facts: AccessFacts) -> None:
+        """Internal hook for terminal observation. Never receives request payloads."""
+
     async def call_tool(self, name, arguments):
         processor = self._result_processors.get(name)
-        if processor is None:
-            return await self._call_legacy_tool(name, arguments)
-
-        public_request_id = uuid4().hex
-        with bind_result_call(public_request_id, transport_request_id.get()) as state:
-            logging.getLogger("app.result_tools").debug(
-                "result call name=%s request_id=%s http_request_id=%s",
-                name,
-                public_request_id,
-                state.http_request_id,
-            )
-            spec = self._strict_inputs.get(name)
-            if spec is not None and not self._strict_arguments_ok(arguments, spec):
-                return ResultProcessor.error_result(processor.input_failure(), public_request_id)
-            state.phase = "sdk_input"
-            try:
-                return await super().call_tool(name, arguments)
-            except ToolError as exc:
-                cause = exc.__cause__
-                if isinstance(cause, UrlElicitationRequiredError):
-                    raise
-                failure = processor.classify(
-                    cause if cause is not None else exc, phase=state.phase
+        call = AccessCall(uuid4().hex)
+        policy = self.policies.get(name)
+        with isolated_call(call):
+            if processor is None:
+                return await self._call_legacy_tool(name, arguments)
+            with bind_result_call(call.request_id, transport_request_id.get()) as state:
+                logging.getLogger("app.result_tools").debug(
+                    "result call name=%s request_id=%s http_request_id=%s",
+                    name,
+                    call.request_id,
+                    state.http_request_id,
                 )
-                return ResultProcessor.error_result(failure, public_request_id)
-            except UrlElicitationRequiredError:
-                raise
-            except Exception as exc:
-                failure = processor.classify(exc, phase=state.phase)
-                return ResultProcessor.error_result(failure, public_request_id)
+                try:
+                    if policy:
+                        await self.access.authenticate(
+                            call, policy, self.call_metadata(), arguments
+                        )
+                    spec = self._strict_inputs.get(name)
+                    if spec is not None and not self._strict_arguments_ok(arguments, spec):
+                        raise processor.input_failure()
+                    state.phase = "sdk_input"
+                    result = await super().call_tool(name, arguments)
+                    call.stage = ""
+                    call.state = ExecutionState.COMPLETED
+                    return result
+                except Exception as exc:
+                    cause = exc.__cause__ if isinstance(exc, ToolError) else None
+                    error = cause if cause is not None else exc
+                    if isinstance(error, UrlElicitationRequiredError):
+                        call.stage = "protocol"
+                        raise
+                    failure = processor.classify(error, phase=state.phase)
+                    if call.evidence is not None and state.phase in (
+                        "business",
+                        "output",
+                        "delivery",
+                    ):
+                        evidence = call.evidence.finish()
+                        if evidence is not ExecutionState.NOT_SENT:
+                            failure = with_execution_state(failure, evidence)
+                    call.code = failure.code.value
+                    call.state = failure.execution_state
+                    return processor.error_result(failure, call.request_id)
+                finally:
+                    if policy:
+                        if call.evidence:
+                            evidence = call.evidence.finish()
+                            if (
+                                state.phase == "business"
+                                and not call.code
+                                and (
+                                    evidence is not ExecutionState.NOT_SENT
+                                    or call.evidence.cancelled_before_dispatch
+                                )
+                            ):
+                                call.state = evidence
+                        try:
+                            self.observe_access(call.snapshot())
+                        except Exception:
+                            logging.getLogger("app.access").warning(
+                                "Access observation unavailable"
+                            )
 
 
 class DuplicateToolError(ValueError):
@@ -150,16 +214,10 @@ class ToolMetadata:
         )
 
 
-def _is_async_callable(fn) -> bool:
-    if inspect.iscoroutinefunction(fn):
-        return True
-    return inspect.iscoroutinefunction(getattr(fn, "__call__", None))
-
-
 class ToolRegistry:
     def __init__(
         self,
-        mcp: FastMCP,
+        mcp: ServiceMCP,
         owner: str,
         owners: dict[str, str],
         *,
@@ -170,41 +228,49 @@ class ToolRegistry:
         self._owners = owners
         self._results = results if results is not None else ResultPolicy()
 
-    def _wrap_result_tool(self, fn, processor: ResultProcessor):
-        if _is_async_callable(fn):
-            @wraps(fn)
-            async def async_wrapper(*args, **kwargs):
-                state = current_result_call()
-                state.phase = "business"
-                try:
-                    value = await fn(*args, **kwargs)
-                    state.phase = "output"
-                    result = processor.process(value)
-                    state.phase = "delivery"
-                    return result
-                except UrlElicitationRequiredError:
-                    raise
-                except Exception as exc:
-                    raise processor.classify(exc, phase=state.phase) from None
-
-            return async_wrapper
-
+    def _wrap_result_tool(self, fn, processor: ResultProcessor, access):
         @wraps(fn)
-        def sync_wrapper(*args, **kwargs):
+        async def wrapper(*args, **kwargs):
             state = current_result_call()
+            call = access_call.get()
+            if access:
+                await self._mcp.access.authorize(
+                    call, access, processor.tool_name,
+                    {key: kwargs[key] for key in processor.input_fields if key in kwargs},
+                    self._mcp.call_metadata()
+                )
             state.phase = "business"
             try:
                 value = fn(*args, **kwargs)
+                if inspect.isawaitable(value):
+                    value = await value
+                if call.evidence and call.evidence.state is not ExecutionState.COMPLETED:
+                    raise internal_failure()
                 state.phase = "output"
+                call.stage = "output_processing"
+                call.state = ExecutionState.COMPLETED
                 result = processor.process(value)
                 state.phase = "delivery"
+                call.stage = "protocol"
                 return result
+            except OperationConflictError:
+                if (
+                    state.phase == "business"
+                    and call.evidence
+                    and call.evidence.state is ExecutionState.NOT_SENT
+                ):
+                    raise denied(PublicErrorCode.OPERATION_CONFLICT) from None
+                raise internal_failure() from None
             except UrlElicitationRequiredError:
                 raise
             except Exception as exc:
+                if state.phase == "business" and isinstance(
+                    exc, (DependencyError, CapabilityUnavailableError)
+                ):
+                    call.stage = "dependency"
                 raise processor.classify(exc, phase=state.phase) from None
 
-        return sync_wrapper
+        return wrapper
 
     def tool(
         self,
@@ -213,6 +279,7 @@ class ToolRegistry:
         metadata: ToolMetadata | None = None,
         description: str | None = None,
         strict_input: bool = False,
+        access: ToolAccessPolicy | None = None,
         result: ToolResultPolicy | None = None,
         **options,
     ):
@@ -234,27 +301,27 @@ class ToolRegistry:
             if not isinstance(strict_input, bool):
                 raise ValueError(f"tool {public} strict_input must be a boolean")
 
+            validate_access(access, metadata)
+            effective_result = ToolResultPolicy() if access and result is None else result
             wrapped = fn
             processor = None
-            if result is not None:
-                if not isinstance(result, ToolResultPolicy):
+            if effective_result is not None:
+                if not isinstance(effective_result, ToolResultPolicy):
                     raise ValueError(f"tool {public} result must be a ToolResultPolicy")
                 if options.get("structured_output") is not True:
-                    raise ValueError(
-                        f"tool {public} result policy requires structured_output=True"
-                    )
+                    raise ValueError(f"tool {public} result policy requires structured_output=True")
                 try:
                     model = return_model_for(fn)
                     processor = build_result_processor(
                         tool_name=public,
                         model=model,
-                        policy=result,
+                        policy=effective_result,
                         application_policy=self._results,
                         input_fields=(),
                     )
                 except ValueError as exc:
                     raise ValueError(f"tool {public}: {exc}") from None
-                wrapped = self._wrap_result_tool(fn, processor)
+                wrapped = self._wrap_result_tool(fn, processor, access)
 
             self._mcp.add_tool(
                 wrapped,
@@ -264,7 +331,9 @@ class ToolRegistry:
                 **options,
             )
             self._owners[public] = self._owner
-            if strict_input:
+            if access:
+                self._mcp.policies[public] = access
+            if strict_input or access:
                 self._enable_strict_input(public)
             if processor is not None:
                 tool = self._mcp._tool_manager.get_tool(public)

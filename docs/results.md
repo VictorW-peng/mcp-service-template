@@ -1,6 +1,6 @@
 # 工具结果、错误与数据量控制（MCP-04）
 
-未传 `result=ToolResultPolicy(...)` 的工具保持原有行为；默认模板的 `echo` / `sum_numbers` 契约不变（定义版本 0.2.0）。需要公共结果处理时，为返回模型加具名 Pydantic 模型，再在现有装饰器上显式启用：
+声明 [access](access.md) 自动启用结果处理。未声明 `access` 或 `result` 的公开只读工具保持原有行为；默认模板的 `echo` / `sum_numbers` 契约不变（定义版本 0.2.0）。需要公共结果处理时，为返回模型加具名 Pydantic 模型，再在现有装饰器上显式启用：
 
 ```python
 from app.extensions import (
@@ -98,6 +98,10 @@ async def alarms(workshop_id: str) -> AlarmResult:
 
 | 公共码 | 触发来源 |
 | --- | --- |
+| `UNAUTHENTICATED` | 委托缺失或验证失败。 |
+| `CONFIRMATION_REQUIRED` | 缺本次写入的确认证明。 |
+| `CONFIRMATION_INVALID` | 证明无效、过期、错配或已消费。 |
+| `OPERATION_CONFLICT` | 同一归属和操作 ID 的指纹冲突，本次未重新派发。 |
 | `INVALID_ARGUMENT` | 严格输入、SDK 参数校验失败；只提已声明字段名，不回显未知键或输入值。 |
 | `ACCESS_DENIED` | `QUERY_SCOPE_DENIED`、本地授权拒绝或可信业务协议明确拒绝。 |
 | `LIMIT_EXCEEDED` | `QUERY_LIMIT_EXCEEDED`、`RESPONSE_TOO_LARGE`，或显式 reject 策略下的超限。 |
@@ -118,9 +122,9 @@ async def alarms(workshop_id: str) -> AlarmResult:
 
 ## 输出策略、授权与摘要
 
-`OutputPolicy.apply(result, context) -> BaseModel` 是可选同步收窄策略。`OutputContext` 只包含 `tool_name`、公开 `request_id` 与来自可信授权边界的 `scope`（`Mapping` 或 null，只读）。它不接收原始请求、凭据或资源句柄。缺少可信依据时，受限策略应拒绝（可抛 `DependencyError(QUERY_SCOPE_DENIED, NOT_SENT, "安全文案")`，会映射为 `ACCESS_DENIED`）。
+`OutputPolicy.apply(result, context) -> BaseModel` 是可选同步收窄策略。`OutputContext` 只包含 `tool_name`、公开 `request_id` 与来自可信授权边界的 `scope`（`Mapping` 或 null，只读）。它不接收原始请求、凭据或资源句柄。缺少可信依据时，受限策略应拒绝（可抛 `DependencyError(QUERY_SCOPE_DENIED, COMPLETED, "安全文案")`，会映射为 `ACCESS_DENIED`）。
 
-策略必须返回同一公开模型的新值，不能改变 `result_meta`、增加条数或引入 Schema 之外的字段；否则按 `INTERNAL_ERROR` 处理。可选字段可以隐藏或置空，必填字段不能合法交付时就拒绝，不填虚假业务值。业务负责先做领域脱敏和字段选择。
+策略必须返回同一公开模型的新值，禁止旧请求 ID、修改元数据、替换或重排记录、增减条数、修改总数、补值或改值；否则按 `INTERNAL_ERROR` 处理。可选字段可以隐藏或置空，必填字段不能合法交付时就拒绝，不填虚假业务值。业务负责先做领域脱敏和字段选择。
 
 当前受信任范围上下文在 `app.core.request_context.result_scope` 中按请求隔离；默认是 None。接入可信授权（MCP-05 及以后的真实身份）时，只在该边界设置它，不要从工具参数或外部请求头直接取值。
 
@@ -132,7 +136,9 @@ async def alarms(workshop_id: str) -> AlarmResult:
 - `scripts/verify_nacos.py` 不再输出参数、期望或实际正文，只打印阶段、安全标识与校验结论；结构化结果在内存中按 outputSchema 校验。`--expect` 文本期望仍保留（Demo 的文本路径）。
 - 各环境标准配置不写入真实凭据；请求标识不能作为授权或幂等依据。
 
-## 设备示例 1.3 迁移
+当前 1.4 的写入与授权接入见[访问控制](access.md)。
+
+## 设备示例 1.3 历史迁移
 
 `equipment` 软件版本仍为 1.0.0，**定义版本从 1.2 升到 1.3**。输入保持 `workshop_id` / `device_id`，工具名、标题、只读注解和严格输入不变；输出变化：
 
@@ -147,7 +153,7 @@ async def alarms(workshop_id: str) -> AlarmResult:
 1. 在派生工程复制 1.3 的模块源码与 `tests/equipment/`，替换配置里的定义版本为 1.3，审阅 `tests/contracts/equipment-tools.json` 的差异。旧版快照保留在 Git 历史中，不覆盖 Nacos 同版本定义。
 2. 更新调用方：读取 `structuredContent` 顶层业务字段；若需要文本，显式配置安全摘要或使用自己的展示层；失败时分支判断 `isError` 与 `_meta["app/tool_error"].code`，不要依赖提示语；`unknown` 不自动重放。
 3. 回退时把调用方与独立端点恢复到配套 1.2 制品和旧绑定，保留 1.3 历史；无数据库迁移。
-4. 运行 `.venv/bin/python examples/equipment/verify.py`，验证派生初始化、1.3 快照、四种数据源、构建解包与官方客户端直连。
+4. 运行 `.venv/bin/python examples/equipment/verify.py`，验证派生初始化、1.4 快照、四种数据源、构建解包与官方客户端直连。
 
 外部客户端 2.3.0 专项已用显式指定的 `--external-client-python` 解释器实测 T51–T53（协商协议 2025-11-25、列举、空文本、读取 status/列表、完整错误元数据、元数据缺失/未知码/非法状态/缺失成功数据的降级、依赖超时与客户端先超时）；原始证据在开发仓库 `.scratch/mcp-04-tool-results/evidence-external-client.json`。未指定该选项时不会查找兄弟仓库或运行专项；Agent 真实模型消费、真实身份与审计仍由后续任务验证。
 
@@ -157,7 +163,7 @@ async def alarms(workshop_id: str) -> AlarmResult:
 bash ./verify.sh
 .venv/bin/python scripts/contract_snapshot.py                 # 默认 demo 0.2.0 快照不变
 .venv/bin/python scripts/verify_derivation.py
-.venv/bin/python examples/equipment/verify.py                 # 设备 1.3 派生验收
+.venv/bin/python examples/equipment/verify.py                 # 设备 1.4 派生验收
 .venv/bin/python examples/equipment/verify.py \
   --external-client-python ../agent-service-template/backend/.venv/bin/python
 ```

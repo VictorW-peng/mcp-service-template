@@ -54,7 +54,7 @@ function Verify-Python {
     Assert-PythonReady
     Invoke-Tool $script:Uv @('lock', '--check', '--offline')
     Invoke-Tool $script:Python @('-m', 'ruff', 'check', 'src', 'scripts', 'tests')
-    Invoke-Tool $script:Python @('-m', 'pytest', '-q')
+    Invoke-Tool $script:Python (@('-m', 'pytest', '-q') + $script:VerifyOptions)
 }
 
 function Invoke-ProjectAction([string]$Action, [string]$Environment, [switch]$CheckRegistry) {

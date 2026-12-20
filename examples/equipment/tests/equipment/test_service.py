@@ -69,10 +69,11 @@ async def test_allowed_device_returns_same_identity_and_public_alarm_fields():
         "TEMP_001",
         "TEMP_002",
         "TEMP_003",
-        "TEMP_004",
+        "TEMP_001",
     ]
     assert gateway.alarm_calls == [("W01", "A08", 100)]
     assert set(alarms.items[0].model_dump()) == {
+        "alarm_ref",
         "alarm_code",
         "level",
         "message",

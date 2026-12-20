@@ -11,6 +11,7 @@ dependencies = [
   "httpx>=0.28.1,<0.29.0",
   "jsonschema>=4.20.0,<5.0.0",
   "prometheus-client>=0.22.1,<0.23.0",
+  "PyJWT>=2.13.0,<3.0.0",
   "mcp>=1.28.1,<2.0.0",
   "nacos-sdk-python==3.2.0",
   "grpcio>=1.67.1,<2.0.0",

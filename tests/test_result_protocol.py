@@ -233,6 +233,10 @@ async def test_result_tool_cancellation_propagates_and_cleans_the_call_context()
 
 @pytest.mark.asyncio
 async def test_url_elicitation_required_error_remains_native_protocol_error(mcp_client):
+    from app.extensions import ToolAccessPolicy
+    from tests.support.access import SECRET
+    from tests.support.signing import signed_meta
+
     calls = []
     elicitation = ElicitRequestURLParams(
         message="需要完成授权",
@@ -250,23 +254,32 @@ async def test_url_elicitation_required_error_remains_native_protocol_error(mcp_
             handler.__doc__ = "Raise a native URL elicitation protocol error."
             handler.__annotations__["return"] = Answer
             options = {"structured_output": True, "strict_input": True}
+            if name == "elicits_protected":
+                options["access"] = ToolAccessPolicy(required_scopes=("read",))
             if result_enabled:
                 options["result"] = ToolResultPolicy()
-            tools.tool(
-                name=name, metadata=ToolMetadata(read_only=True), **options
-            )(handler)
+            tools.tool(name=name, metadata=ToolMetadata(read_only=True), **options)(handler)
 
         make("elicits_result", True)
         make("elicits_legacy", False)
+        make("elicits_protected", False)
 
     app = create_app(
-        Settings(security_bearer_token="protocol-test-token", nacos_enabled=False),
+        Settings(
+            security_bearer_token="protocol-test-token",
+            nacos_enabled=False,
+            mcp_delegation_secret=SECRET,
+        ),
         business=BusinessApp((ModuleDefinition("elicit", register),)),
     )
+    facts = []
+    app.state.mcp.observe_access = facts.append
     async with mcp_client(app) as session:
-        for name in ("elicits_result", "elicits_legacy"):
+        for name in ("elicits_result", "elicits_legacy", "elicits_protected"):
+            meta = signed_meta(SECRET, app.title) if name == "elicits_protected" else None
             with pytest.raises(McpError) as failure:
-                await session.call_tool(name, {"value": "x"})
+                await session.call_tool(name, {"value": "x"}, meta=meta)
             assert failure.value.error.code == URL_ELICITATION_REQUIRED == -32042
             assert failure.value.error.data["elicitations"][0]["elicitationId"] == "auth-001"
-    assert calls == ["elicits_result", "elicits_legacy"]
+    assert calls == ["elicits_result", "elicits_legacy", "elicits_protected"]
+    assert len(facts) == 1 and facts[0].failure_stage == "protocol"

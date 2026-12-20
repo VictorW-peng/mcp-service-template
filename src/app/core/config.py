@@ -69,6 +69,19 @@ class Settings(ModuleSettings):
     mcp_allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1:*", "localhost:*"])
     mcp_allowed_origins: list[str] = Field(default_factory=list)
 
+    mcp_delegation_secret: SecretStr | None = None
+    mcp_delegation_issuer: str = Field(default="agent-service-template", max_length=128, pattern=r"^\S+$")
+    mcp_delegation_max_ttl_seconds: int = Field(default=300, ge=1, le=3600)
+    mcp_confirmation_max_ttl_seconds: int = Field(default=300, ge=1, le=3600)
+    mcp_access_clock_skew_seconds: int = Field(default=30, ge=0, le=300)
+
+    @field_validator("mcp_delegation_secret")
+    @classmethod
+    def validate_secret(cls, value):
+        if value is not None and len(value.get_secret_value().strip()) < 32:
+            raise ValueError("MCP_DELEGATION_SECRET")
+        return value
+
     security_bearer_token: SecretStr | None = None
 
     observability_log_level: str = "INFO"

@@ -15,6 +15,7 @@
     "total": 4,
     "truncated": true,
     "truncation_reason": "row_limit",
+    "alarm_refs": ["eX7", "fM8"],
     "alarm_codes": [
       "TEMP_001",
       "TEMP_002"

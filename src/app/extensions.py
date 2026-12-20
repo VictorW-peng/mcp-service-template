@@ -1,5 +1,19 @@
 """Public business extension interface."""
 
+from app.core.access.context import current_access_context
+from app.core.access.models import (
+    AccessContext,
+    AccessDecision,
+    AuthorizationPolicy,
+    DelegationVerifier,
+    OperationConflictError,
+    OperationReceipt,
+    OperationReceiptResult,
+    Principal,
+    ReceiptProvider,
+    SubjectKind,
+)
+from app.core.access.policy import ToolAccessPolicy
 from app.core.config import ModuleSettings
 from app.core.execution import (
     BlockingExecutor,
@@ -13,6 +27,7 @@ from app.core.execution import (
     QueryPage,
     QueryWindow,
 )
+from app.core.execution.evidence import record_write_dispatch, record_write_outcome
 from app.core.modules import BusinessApp, DuplicateModuleError, ModuleContext, ModuleDefinition
 from app.core.resources import (
     CapabilityDisabledError,
@@ -39,6 +54,20 @@ from app.core.results import (
 from app.core.tools import DuplicateToolError, PublicToolError, ToolMetadata, ToolRegistry
 
 __all__ = [
+    "Principal",
+    "SubjectKind",
+    "AccessContext",
+    "AccessDecision",
+    "AuthorizationPolicy",
+    "DelegationVerifier",
+    "OperationReceipt",
+    "OperationReceiptResult",
+    "ReceiptProvider",
+    "OperationConflictError",
+    "current_access_context",
+    "ToolAccessPolicy",
+    "record_write_dispatch",
+    "record_write_outcome",
     "BlockingExecutor",
     "CallRunner",
     "DependencyError",

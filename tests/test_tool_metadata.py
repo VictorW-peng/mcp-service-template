@@ -3,6 +3,7 @@ import pytest
 from app.core.application import create_app
 from app.core.config import Settings
 from app.extensions import (
+    AccessDecision, ToolAccessPolicy, OperationReceiptResult,
     BusinessApp,
     DuplicateToolError,
     ModuleDefinition,
@@ -12,7 +13,7 @@ from mcp.types import ToolAnnotations
 
 
 def build(register, name="sample"):
-    return create_app(Settings(), business=BusinessApp((ModuleDefinition(name, register),)))
+    return create_app(Settings(mcp_delegation_secret="x" * 32), business=BusinessApp((ModuleDefinition(name, register),)))
 
 
 def test_read_only_metadata_sets_framework_hints():
@@ -143,13 +144,20 @@ async def test_public_annotations_and_maintenance_module_are_visible(mcp_client)
             """This docstring must lose to the explicit description."""
             return "ok"
 
+        class Rule:
+            def authorize(self, context):
+                return AccessDecision(False)
+
         @tools.tool(
             name="update",
+            access=ToolAccessPolicy(authorize=Rule(), confirmation_required=True,
+                                    operation_id_required=True),
+            structured_output=True,
             metadata=ToolMetadata(read_only=False, idempotent=False, destructive=True),
         )
-        def update() -> str:
+        def update() -> OperationReceiptResult:
             """Update one object."""
-            return "updated"
+            raise AssertionError("metadata-only test")
 
     async with mcp_client(build(register, name="catalog")) as session:
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
