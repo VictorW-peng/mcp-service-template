@@ -101,7 +101,7 @@ def test_module_settings_follow_selected_environment_and_local_overrides(
     monkeypatch.setattr(config, "SERVICE_ROOT", tmp_path)
     monkeypatch.delenv("PARTS_LIMIT", raising=False)
     business = BusinessApp((ModuleDefinition("parts", capture, PartsSettings),))
-    settings = Settings(app_env=environment, security_bearer_token="test-token")
+    settings = Settings(app_env=environment, observability_metrics_token="scrape", security_bearer_token="test-token")
     create_app(settings, business=business)
     (tmp_path / f".env.{environment}").write_text("PARTS_LIMIT=20")
     create_app(settings, business=business)
@@ -120,7 +120,7 @@ def test_module_settings_follow_selected_environment_and_local_overrides(
 def test_zero_registered_tools_rejected_outside_local(environment):
     with pytest.raises(ValueError, match="no tools"):
         create_app(
-            Settings(app_env=environment, security_bearer_token="temporary"),
+            Settings(app_env=environment, observability_metrics_token="scrape", security_bearer_token="temporary"),
             business=BusinessApp((ModuleDefinition("empty", lambda *_: None),)),
         )
 

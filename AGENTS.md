@@ -37,3 +37,5 @@ Windows 原生操作使用 [windows/](windows/README.md) 中的同名 PowerShell
 ### Domain docs
 
 单上下文（single-context）：根目录 `CONTEXT.md` + `docs/adr/`。见 [docs/agents/domain.md](docs/agents/domain.md)。
+
+[调用审计](docs/observability.md)由实例级 SDK handler 统一收口。工具经 app.extensions.current_call_context() 只读关联标识。禁止把原始主体、操作、入参或凭据放入观测。指标启用时仅 local 回环可省略独立 OBSERVABILITY_METRICS_TOKEN。注册 access 工具后外部监听或非 local 必须注入 OBSERVABILITY_AUDIT_HMAC_SECRET。独立验收使用 scripts/verify_observability.py。

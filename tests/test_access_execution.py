@@ -74,45 +74,80 @@ async def test_cancel_preserves_dispatch_facts(stage, expected):
 
     auth = Permissions()
     auth.scope = {"fields": ["one"]}
-    app = application(auth, write=True, execute=execute, provider=lambda _: Provider())
+    from tests.support.observability import Capture
+
+    sink = Capture()
+    app = application(
+        auth, write=True, execute=execute, provider=lambda _: Provider(), audit_sink=sink
+    )
     meta = signed_meta(SECRET, app.title, tool="inspect_value", operation="op")
     facts = []
     app.state.mcp.observe_access = facts.append
-    blocker = None
-    if stage == "queue":
-        blocker = asyncio.create_task(runner.run_async(gate.wait))
-        await asyncio.sleep(0)
-    try:
-        with sdk_request(app, meta) as mcp:
-            task = asyncio.create_task(mcp.call_tool("inspect_value", {}))
-            async with asyncio.timeout(2):
-                while not task.done() and not (runner.queued or entered.is_set()):
-                    await asyncio.sleep(0)
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-            assert facts[0].execution_state.value == expected
-            assert facts[0].failure_stage == "execution"
-    finally:
-        released.set()
-        gate.set()
-        if blocker:
-            await blocker
-        await runner.aclose()
-    assert len(facts) == 1 and facts[0].execution_state.value == expected
-    if stage == "blocking":
-        assert late == ["completed"]
-        assert late_errors == ["write outcome is final"]
-        with sdk_request(app, meta) as mcp:
-            error(await mcp.call_tool("inspect_value", {}), "CONFIRMATION_INVALID")
-            receipt = await mcp.call_tool("get_operation_receipt", {"operation_id": "op"})
-        assert receipt.structuredContent["receipt"]["execution_state"] == "completed"
-        assert (
-            facts[-1].receipt_found
-            and facts[-1].receipt_execution_state is ExecutionState.COMPLETED
+    async with app.router.lifespan_context(app):
+        blocker = None
+        if stage == "queue":
+            blocker = asyncio.create_task(runner.run_async(gate.wait))
+            await asyncio.sleep(0)
+        try:
+            with sdk_request(app, meta) as mcp:
+                task = asyncio.create_task(mcp.call_tool("inspect_value", {}))
+                async with asyncio.timeout(2):
+                    while not task.done() and not (runner.queued or entered.is_set()):
+                        await asyncio.sleep(0)
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+                assert facts[0].execution_state.value == expected
+                assert facts[0].failure_stage == "execution"
+        finally:
+            released.set()
+            gate.set()
+            if blocker:
+                await blocker
+            await runner.aclose()
+        assert len(facts) == 1 and facts[0].execution_state.value == expected
+        if stage == "blocking":
+            assert late == ["completed"]
+            assert late_errors == ["write outcome is final"]
+            with sdk_request(app, meta) as mcp:
+                error(await mcp.call_tool("inspect_value", {}), "CONFIRMATION_INVALID")
+                receipt = await mcp.call_tool("get_operation_receipt", {"operation_id": "op"})
+            assert receipt.structuredContent["receipt"]["execution_state"] == "completed"
+            assert (
+                facts[-1].receipt_found
+                and facts[-1].receipt_execution_state is ExecutionState.COMPLETED
+            )
+            assert facts[0].execution_state is ExecutionState.UNKNOWN
+            assert len(auth.calls) == 1
+
+    # MCP-05 T64 / MCP-06 T38. A late worker cannot rewrite the invocation.
+    event = sink.events[0]
+    assert len({e.request_id for e in sink.events}) == len(sink.events) == len(facts)
+    assert event.request_id == facts[0].request_id == auth.calls[0].request_id
+    assert event.execution_state == expected
+    assert event.status == ("unknown" if expected == "unknown" else "cancelled")
+    assert event.failure_stage == "execution" and event.confirmation_status == "passed"
+    assert all(e.event_type == "tool.finished" for e in sink.events)
+    assert all(
+        marker not in repr(sink.events)
+        for marker in (
+            SECRET,
+            meta["app/delegation"],
+            meta["app/confirmation"],
+            "recorded_at",
+            "args_digest",
         )
-        assert facts[0].execution_state is ExecutionState.UNKNOWN
-        assert len(auth.calls) == 1
+    )
+    if stage == "queue":
+        assert not entered.is_set()
+    if stage == "blocking":
+        _, replay, lookup = sink.events
+        assert replay.status == "rejected" and replay.error_code == "CONFIRMATION_INVALID"
+        assert lookup.status == "success" and lookup.receipt_execution_state == "completed"
+        assert (
+            lookup.operation_ref == event.operation_ref and lookup.subject_ref == event.subject_ref
+        )
+        assert lookup.request_id == receipt.structuredContent["result_meta"]["request_id"]
 
 
 @pytest.mark.asyncio
@@ -301,15 +336,46 @@ async def test_cancel_async_authorization_before_sync_execution():
             started.set()
             await asyncio.Event().wait()
 
+    from tests.support.observability import Capture
+
     auth = Slow()
-    app = application(auth)
-    with request(app) as mcp:
-        pending = asyncio.create_task(mcp.call_tool("inspect_value", {}))
-        await asyncio.wait_for(started.wait(), 2)
-        pending.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await pending
+    sink = Capture()
+    app = application(auth, audit_sink=sink)
+    async with app.router.lifespan_context(app):
+        with request(app) as mcp:
+            pending = asyncio.create_task(mcp.call_tool("inspect_value", {}))
+            await asyncio.wait_for(started.wait(), 2)
+            pending.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
     assert not auth.calls
+    (event,) = sink.events
+    assert (event.status, event.execution_state) == ("cancelled", "not_sent")
+    assert event.failure_stage == "authorization"
+    assert event.authentication_status == "passed"
+    assert event.authorization_status == "not_evaluated"
+    assert event.error_code is None
+
+
+@pytest.mark.asyncio
+async def test_authorization_outcome_reflects_the_actual_decision():
+    from tests.support.observability import Capture
+
+    auth = Permissions()
+    sink = Capture()
+    app = application(auth, audit_sink=sink)
+    async with app.router.lifespan_context(app):
+        with request(app, scopes=()) as mcp:
+            error(await mcp.call_tool("inspect_value", {}), "ACCESS_DENIED")
+        with request(app) as mcp:
+            auth.allowed = False
+            error(await mcp.call_tool("inspect_value", {}), "ACCESS_DENIED")
+            auth.allowed = "fail"
+            error(await mcp.call_tool("inspect_value", {}), "INTERNAL_ERROR")
+            auth.allowed = True
+            assert not (await mcp.call_tool("inspect_value", {})).isError
+    assert len(auth.calls) == 1
+    assert [e.authorization_status for e in sink.events] == ["denied", "denied", "error", "passed"]
 
 
 @pytest.mark.asyncio

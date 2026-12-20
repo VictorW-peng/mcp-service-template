@@ -27,3 +27,5 @@ Windows 状态与日志位于 `.runtime/windows/`。停服等待窗口读取启�
 common.ps1、project.ps1、worker.ps1、process-job.cs 为内部实现；日常只调用操作入口。Windows 安装/构建成功不代替真实依赖、目标部署或公司环境验收。
 
 构建仅检查依赖状态并生成运行产物，不自动调用 Ruff、pytest 或 Windows 脚本测试。完整源码验证使用 windows/verify.ps1；产物排除 tests/ 与 windows/tests/，测试源码继续保留在项目中。
+
+[调用审计与监控](../docs/observability.md)与 Linux 共用配置。启动时关闭 Uvicorn 原始访问日志，停机记录追加审计排空预算。独立验证使用 `.venv-windows\Scripts\python.exe scripts\verify_observability.py`，在开发副本中执行。

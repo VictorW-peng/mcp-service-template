@@ -4,6 +4,7 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from app.observability.models import ToolCallContext
 
 request_id: ContextVar[str | None] = ContextVar("mcp_request_id", default=None)
 
@@ -51,3 +52,13 @@ def result_call(request: str) -> Generator[None]:
 
 
 write_evidence: ContextVar = ContextVar("mcp_write_evidence", default=None)
+
+
+@dataclass(slots=True)
+class InvocationScope:
+    context: ToolCallContext
+    propagate: bool
+    active: bool = True
+
+
+invocation: ContextVar[InvocationScope | None] = ContextVar("mcp_invocation", default=None)

@@ -89,6 +89,7 @@ def test_simulated_sources_are_rejected_outside_local(environment, source, monke
     settings = Settings(
         app_env=environment,
         security_bearer_token="test-token",
+        observability_metrics_token="test-metrics",
         nacos_enabled=False,
         nacos_required=False,
     )
@@ -102,6 +103,7 @@ def test_non_local_http_requires_configuration_and_never_falls_back(monkeypatch)
     settings = Settings(
         app_env="test",
         security_bearer_token="test-token",
+        observability_metrics_token="test-metrics",
         nacos_enabled=False,
         nacos_required=False,
     )

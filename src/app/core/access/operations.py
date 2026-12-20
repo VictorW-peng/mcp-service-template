@@ -34,12 +34,13 @@ def register_receipt(tools: "ToolRegistry", provider: ReceiptProvider):
         operation_id: Annotated[str, Field(pattern=OPERATION_ID, description="待核验的操作标识。")],
     ) -> OperationReceiptResult:
         """查询当前主体的操作回执。未找到不能推断未执行，请人工核实，禁止自动重试。"""
+        call = access_call.get()
+        call.operation = operation_id
         receipt = await provider.lookup(operation_id, principal=current_access_context().principal)
         if receipt is not None and (
             type(receipt) is not OperationReceipt or receipt.operation_id != operation_id
         ):
             raise internal_failure(ExecutionState.COMPLETED)
-        call = access_call.get()
         call.receipt_found = receipt is not None
         call.receipt_state = receipt.execution_state if receipt else None
         return OperationReceiptResult(

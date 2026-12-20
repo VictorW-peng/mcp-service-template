@@ -43,7 +43,7 @@ mcp-service-template/
 | echo | 原样返回文本，可要求转成大写 |
 | sum_numbers | 对数字列表求和，受单次条目数上限约束 |
 
-`DEMO_MAX_ITEMS` 控制 `sum_numbers` 的条目上限，超出返回 `DEMO_LIMIT_EXCEEDED`。健康接口为 `/health`、`/health/liveness`、`/health/readiness`，指标入口为 `/metrics`；健康和指标无需 Token。
+`DEMO_MAX_ITEMS` 控制 `sum_numbers` 的条目上限，超出返回 `DEMO_LIMIT_EXCEEDED`。健康接口为 `/health`、`/health/liveness`、`/health/readiness`，指标入口为 `/metrics`；健康端点公开。指标采用独立 Bearer，仅 local 回环允许免配。详见[调用审计与监控](observability.md)。
 
 ## 安装与运行
 
@@ -98,7 +98,7 @@ start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产�
 
 ## 测试与交付
 
-verify.sh 在同一个环境执行 Ruff 和全部 pytest。单元测试覆盖配置校验、工具限额、契约比较和失败分类；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，并验证鉴权、未知工具和限额错误。
+verify.sh 在同一个环境执行 Ruff 和默认 pytest，收集前排除 Nacos 专项。单元测试覆盖配置校验、工具限额、契约比较和失败分类；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，并验证鉴权、未知工具和限额错误。
 
 发布前运行 `python scripts/contract_snapshot.py`：它使用 local 设置并关闭 Nacos，把当前 `tools/list` 与 `tests/contracts/demo-tools.json` 比较；有差异时输出 unified diff 并以非零退出，只有 `--write` 才更新快照。工具元数据与 annotations 不属于 Nacos 的输入契约比较，由这份受版本控制的快照审阅。
 

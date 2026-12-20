@@ -60,8 +60,12 @@ class Settings(ModuleSettings):
     """Service configuration. Module-specific fields live with the business code."""
 
     app_env: Literal["local", "test", "production"] = "local"
-    app_service_name: str = Field(default=PROJECT["name"], pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
-    app_service_version: str = Field(default=PROJECT["version"], min_length=1, pattern=r"^\S+$")
+    app_service_name: str = Field(
+        default=PROJECT["name"], max_length=128, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+    )
+    app_service_version: str = Field(
+        default=PROJECT["version"], min_length=1, max_length=128, pattern=r"^\S+$"
+    )
 
     server_host: str = "127.0.0.1"
     server_port: int = Field(default=18082, ge=1, le=65535)
@@ -70,7 +74,9 @@ class Settings(ModuleSettings):
     mcp_allowed_origins: list[str] = Field(default_factory=list)
 
     mcp_delegation_secret: SecretStr | None = None
-    mcp_delegation_issuer: str = Field(default="agent-service-template", max_length=128, pattern=r"^\S+$")
+    mcp_delegation_issuer: str = Field(
+        default="agent-service-template", max_length=128, pattern=r"^\S+$"
+    )
     mcp_delegation_max_ttl_seconds: int = Field(default=300, ge=1, le=3600)
     mcp_confirmation_max_ttl_seconds: int = Field(default=300, ge=1, le=3600)
     mcp_access_clock_skew_seconds: int = Field(default=30, ge=0, le=300)
@@ -84,6 +90,21 @@ class Settings(ModuleSettings):
 
     security_bearer_token: SecretStr | None = None
 
+    observability_log_format: Literal["text", "json"] = Field(
+        default_factory=lambda data: "text" if data.get("app_env") == "local" else "json"
+    )
+    observability_audit_include_start: bool = False
+    observability_audit_hmac_secret: SecretStr | None = None
+    observability_audit_hmac_key_id: str = Field(
+        default="v1", pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+    )
+    observability_audit_queue_size: int = Field(default=4096, ge=1, le=65536)
+    observability_audit_drain_timeout_seconds: float = Field(
+        default=5, ge=1, le=60, allow_inf_nan=False
+    )
+    observability_metrics_enabled: bool = True
+    observability_metrics_token: SecretStr | None = None
+    observability_propagate_correlation: bool = False
     observability_log_level: str = "INFO"
     observability_metrics_namespace: str = Field(
         default_factory=lambda data: metrics_namespace(data["app_service_name"]),
@@ -113,18 +134,18 @@ class Settings(ModuleSettings):
     nacos_required: bool = False
     nacos_timeout_seconds: float = Field(default=5.0, gt=0)
 
-    @field_validator("mcp_max_output_bytes", mode="before")
+    @field_validator("mcp_max_output_bytes", "observability_audit_queue_size", mode="before")
     @classmethod
-    def output_limit_is_a_plain_integer(cls, value):
+    def parse_integer_limit(cls, value, info):
         if isinstance(value, bool):
-            raise ValueError("MCP_MAX_OUTPUT_BYTES must be an integer")
+            raise ValueError(f"{info.field_name.upper()} must be an integer")
         if isinstance(value, int):
             return value
         if isinstance(value, str):
             text = value.strip()
             if text.isdigit():
                 return int(text)
-        raise ValueError("MCP_MAX_OUTPUT_BYTES must be a losslessly parsed integer")
+        raise ValueError(f"{info.field_name.upper()} must be a losslessly parsed integer")
 
     @property
     def bearer_token_value(self) -> str | None:
@@ -149,6 +170,26 @@ class Settings(ModuleSettings):
         ):
             raise ValueError(
                 "SECURITY_BEARER_TOKEN is required in test/production or for non-loopback binding"
+            )
+        token = self.observability_metrics_token
+        if (
+            self.observability_metrics_enabled
+            and token is None
+            and (self.app_env != "local" or not is_loopback(self.server_host))
+        ):
+            raise ValueError("OBSERVABILITY_METRICS_TOKEN required")
+        if token is not None and (
+            not token.get_secret_value().strip()
+            or token in (self.security_bearer_token, self.mcp_delegation_secret)
+        ):
+            raise ValueError("OBSERVABILITY_METRICS_TOKEN must be independent")
+        secret = self.observability_audit_hmac_secret
+        if secret is not None and (
+            len(secret.get_secret_value().strip()) < 32
+            or secret in (token, self.security_bearer_token, self.mcp_delegation_secret)
+        ):
+            raise ValueError(
+                "OBSERVABILITY_AUDIT_HMAC_SECRET must be independent and at least 32 characters"
             )
         advertised_host = self.nacos_public_host.strip().lower()
         # A loopback host is rejected by nacos_problems() with a dedicated message.

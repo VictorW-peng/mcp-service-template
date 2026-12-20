@@ -20,13 +20,13 @@ test -f "${ENV_FILE}" || { echo "Required environment file is missing; restore t
 cd "${SERVICE_ROOT}"
 export APP_ENV="${1:-local}"
 mapfile -t LISTENER < <(PYTHONPATH="${SERVICE_ROOT}/src" "${VENV_PYTHON}" -c \
-  'import math; from app.core.config import load_settings; s=load_settings(); grace=math.ceil(s.mcp_shutdown_timeout_seconds); print(s.server_host); print(s.server_port); print(grace); print(math.ceil(grace + s.mcp_shutdown_timeout_seconds + 15))')
+  'import math; from app.core.config import load_settings; s=load_settings(); grace=math.ceil(s.mcp_shutdown_timeout_seconds); print(s.server_host); print(s.server_port); print(grace); print(math.ceil(grace + s.mcp_shutdown_timeout_seconds + s.observability_audit_drain_timeout_seconds + 15))')
 [ "${#LISTENER[@]}" -eq 4 ] || { echo "Invalid environment configuration." >&2; exit 1; }
 WAIT_RECORD="${PID_FILE%.pid}.wait-seconds"
 setsid env -u PYTHONPATH -u VIRTUAL_ENV MCP_TEMPLATE_MANAGED_ROOT="${SERVICE_ROOT}" \
   uv run --project "${SERVICE_ROOT}" --config-file "${UV_CONFIG}" --no-sync --no-python-downloads \
   uvicorn app.main:app --app-dir "${SERVICE_ROOT}/src" --host "${LISTENER[0]}" --port "${LISTENER[1]}" \
-  --timeout-graceful-shutdown "${LISTENER[2]}" \
+  --no-access-log --timeout-graceful-shutdown "${LISTENER[2]}" \
   >>"${PROCESS_LOG_FILE}" 2>&1 < /dev/null 9>&- &
 printf '%s\n' "$!" > "${PID_FILE}.next"
 mv "${PID_FILE}.next" "${PID_FILE}"

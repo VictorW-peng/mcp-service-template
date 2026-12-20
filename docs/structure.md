@@ -99,3 +99,7 @@ application = BusinessApp(modules=(stock,), register_shared_resources=shared)
 失败是 `isError=true`、恰好一个安全文本块，不携带成功 `structuredContent`；机器可读信息在协议 `_meta["app/tool_error"]`：`code`、`execution_state`、`request_id`、`business_code`。公共码覆盖 `UNAUTHENTICATED`、`CONFIRMATION_REQUIRED`、`CONFIRMATION_INVALID`、`OPERATION_CONFLICT`、`INVALID_ARGUMENT`、`ACCESS_DENIED`、`LIMIT_EXCEEDED`、`CONCURRENCY_EXCEEDED`、`DEPENDENCY_TIMEOUT`、`DEPENDENCY_UNAVAILABLE`、`DEPENDENCY_REJECTED`、`DEPENDENCY_INVALID_RESPONSE`、`OUTPUT_TOO_LARGE`、`BUSINESS_ERROR`、`INTERNAL_ERROR`。`DependencyError` / `CapabilityUnavailableError` 按源码和执行状态映射，业务规则用 `BusinessError`；未预期异常固定通用提示，不回显异常文本。阶段须区分严格输入、SDK 入参、业务执行和输出校验，不能仅凭 `ValidationError` 判为参数错误。
 
 `OutputPolicy.apply(result, context)` 只能收窄同一公开模型，不能改 `result_meta` 或增加字段。`OutputContext` 仅含 `tool_name`、`request_id` 与可信授权边界提供的 `scope`（`app.core.request_context.result_scope`，默认 None）；缺少可信依据时受限策略必须拒绝。日志侧对 SDK 可能带载荷的 warning/error 与非法信封错误做记录级清洗；完整规则、公共码表和设备 1.3 迁移见[工具结果、错误与数据量控制](results.md)。
+
+## 调用观测边界
+
+工具通过 app.extensions.current_call_context() 读取当前调用标识。SDK 分派、授权快照与最终结果统计由框架统一记录，业务不得把原始身份、正文或任意标签附加到事件。受信下游双重开关和凭据迁移见[调用审计与运行监控](observability.md)。

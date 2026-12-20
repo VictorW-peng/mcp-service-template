@@ -12,6 +12,7 @@ import httpx
 from app.core.execution.errors import DependencyError, DependencyErrorCode, ExecutionState
 from app.core.execution.policy import ExecutionPolicy
 from app.core.execution.runner import CallRunner, current_deadline
+from app.observability.correlation import HEADERS, downstream_headers
 from app.core.request_context import request_id as current_request_id
 
 _ALLOWED_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
@@ -225,6 +226,7 @@ class HttpClient:
         auth: httpx.Auth | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         name: str = "http",
+        propagate_correlation: bool = False,
         max_response_bytes: int | None = None,
     ) -> None:
         if not isinstance(policy, ExecutionPolicy):
@@ -242,6 +244,9 @@ class HttpClient:
         if not parsed.path.endswith("/"):
             normalized = normalized + "/"
         self._base_url = httpx.URL(normalized)
+        if type(propagate_correlation) is not bool:
+            raise ValueError("propagate_correlation must be a boolean")
+        self._propagate = propagate_correlation
         self._origin = (self._base_url.scheme, self._base_url.host, self._base_url.port)
         self._policy = policy
         self._name = name
@@ -272,6 +277,8 @@ class HttpClient:
                 raise ValueError("invalid server header name")
             if not isinstance(value, str) or "\r" in value or "\n" in value:
                 raise ValueError("invalid server header value")
+            if key.lower() in {header.lower() for header in HEADERS}:
+                raise ValueError("reserved correlation header")
             clean[key] = value
         return clean
 
@@ -297,6 +304,7 @@ class HttpClient:
             auth=self._auth,
             transport=self._transport,
             follow_redirects=False,
+            event_hooks={"request": [self._attach_correlation]},
             trust_env=False,
             timeout=httpx.Timeout(
                 connect=self._policy.http_connect_timeout_seconds,
@@ -335,6 +343,14 @@ class HttpClient:
         if target.username or target.password:
             raise ValueError("path must not contain credentials")
         return target
+
+    async def _attach_correlation(self, request: httpx.Request) -> None:
+        # Auth handlers may produce a second request. Check every final URL.
+        for key in HEADERS:
+            request.headers.pop(key, None)
+        url = request.url
+        if self._propagate and (url.scheme, url.host, url.port) == self._origin:
+            request.headers.update(downstream_headers())
 
     def _request_headers(self, headers: Mapping[str, str] | None) -> dict[str, str] | None:
         clean = _validate_headers(headers)
@@ -400,7 +416,7 @@ class HttpClient:
             async with client.stream(
                 method,
                 target,
-                params=params,
+                params=tuple(params) if params is not None else None,
                 json=json_body,
                 headers=headers,
                 timeout=timeout,

@@ -39,6 +39,7 @@ def test_environment_overrides_selected_file(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("OBSERVABILITY_METRICS_TOKEN", "scrape")
     monkeypatch.setenv("SERVER_PORT", "19001")
     settings = load_settings()
     assert settings.server_port == 19001
@@ -59,6 +60,7 @@ def test_local_override_file_wins_over_the_standard_template(tmp_path, monkeypat
         encoding="utf-8",
     )
     monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("OBSERVABILITY_METRICS_TOKEN", "scrape")
     settings = load_settings()
     assert settings.server_port == 19100
     assert settings.nacos_timeout_seconds == 7
@@ -72,7 +74,7 @@ def test_environment_templates_cover_all_settings():
     assert FRAMEWORK_KEYS == {field.upper() for field in Settings.model_fields}
     for file in standard_files(root, configuration_keys(application)):
         environment, path = file.environment, file.path
-        parsed = Settings(_env_file=path, security_bearer_token="template-test-token")
+        parsed = Settings(_env_file=path, observability_metrics_token="scrape", security_bearer_token="template-test-token")
         assert parsed.app_env == environment
         for module in application.modules:
             if module.settings_type:

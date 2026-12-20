@@ -60,6 +60,7 @@ def application(
     provider=None,
     execute=None,
     result=None,
+    audit_sink=None,
 ):
     def register(tools, context):
         @tools.tool(
@@ -84,6 +85,7 @@ def application(
     return create_app(
         Settings(security_bearer_token="protocol-test-token", mcp_delegation_secret=secret),
         delegation_verifier=verifier,
+        audit_sink=audit_sink,
         business=BusinessApp((module,)),
     )
 

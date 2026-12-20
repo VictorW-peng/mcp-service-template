@@ -131,3 +131,35 @@ async def test_demo_unexpected_failure_has_only_public_code(monkeypatch, mcp_cli
         result = await session.call_tool("echo", {"text": "private-request-detail"})
         assert result.isError and "DEMO_INTERNAL_ERROR" in result.content[0].text
         assert "private-" not in str(result) + caplog.text
+
+
+@pytest.mark.asyncio
+async def test_legacy_validation_and_execution_have_distinct_audit_stages(mcp_client, monkeypatch):
+    from tests.support.observability import Capture
+
+    calls = []
+
+    def fail(self, request):
+        calls.append(request.text)
+        raise RuntimeError("private-upstream-detail")
+
+    monkeypatch.setattr(DemoService, "echo", fail)
+    sink = Capture()
+    app = create_app(Settings(), audit_sink=sink)
+    invalid = "DEMO_INVALID_REQUEST: Tool 输入参数不符合约定。"
+    async with mcp_client(app) as session:
+        for name, arguments, message in (
+            ("echo", {}, "Invalid tool arguments"),
+            ("echo", {"text": ""}, invalid),
+            ("sum_numbers", {"numbers": []}, invalid),
+            ("echo", {"text": "valid"}, "DEMO_INTERNAL_ERROR: echo 执行失败。"),
+        ):
+            result = await session.call_tool(name, arguments)
+            assert result.isError and result.content[0].text == message
+    assert calls == ["valid"]
+    assert [(e.status, e.failure_stage) for e in sink.events] == [
+        ("failed", "input_validation"),
+        ("failed", "input_validation"),
+        ("failed", "input_validation"),
+        ("failed", "execution"),
+    ]

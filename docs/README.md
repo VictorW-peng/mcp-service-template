@@ -21,6 +21,7 @@
 | 服务底座与协议 | 单进程 FastAPI + 官方 v1 FastMCP，暴露 `/mcp`（Streamable HTTP），默认端口 `18082`，仅保留 `modules/demo/` 示例模块。 |
 | 安全与鉴权 | 入口 Bearer Token 鉴权（生产与非回环监听强制注入）及 Host/Origin DNS rebinding 防护，日志不输出凭据与请求参数。 |
 | 环境配置 | 根级 `.env.local` / `.env.test` / `.env.production` 只含默认值与占位值，真实配置经进程环境或 `.env.<env>.local` 注入。 |
+| [调用审计与监控](observability.md) | SDK 终态审计、调用关联、独立鉴权的 Prometheus 指标和跨端验收。 |
 | [访问控制](access.md) | 逐次委托、动态授权、确认、写入证据和按主体隔离的回执。 |
 | 可选 Nacos 注册 | 基于官方 `nacos-sdk-python` 3.2.0 实现工具契约比对与端点注册，默认注册失败降级运行并通过 `/health/readiness` 返回 503。 |
 | 验证与打包 | 统一通过 `verify.sh` / `windows/verify.ps1` 运行测试，按 `scripts/build_artifact.py` 白名单输出 `dist/` 源码归档与 SHA-256。 |

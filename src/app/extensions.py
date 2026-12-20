@@ -51,9 +51,13 @@ from app.core.results import (
     TruncationReason,
     build_result_meta,
 )
+from app.observability.correlation import current_call_context
+from app.observability.models import ToolCallContext
 from app.core.tools import DuplicateToolError, PublicToolError, ToolMetadata, ToolRegistry
 
 __all__ = [
+    "current_call_context",
+    "ToolCallContext",
     "Principal",
     "SubjectKind",
     "AccessContext",

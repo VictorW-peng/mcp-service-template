@@ -58,7 +58,7 @@ def test_shared_settings_are_loaded_with_shared_prefix_and_injected(tmp_path, mo
         calls.append((registry, settings))
 
     app = create_app(
-        Settings(app_env="test", security_bearer_token="test-token"),
+        Settings(app_env="test", observability_metrics_token="scrape", security_bearer_token="test-token"),
         business=BusinessApp(
             (_module(),), register_shared_resources=register, shared_settings_type=SharedSettings
         ),

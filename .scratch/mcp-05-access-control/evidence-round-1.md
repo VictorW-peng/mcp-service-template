@@ -103,3 +103,7 @@ macOS 15.3.2 arm64，Python 3.13.6，服务端 mcp 1.30.0，PyJWT 2.13.0，pytes
 | T62 | 输出替换、重排、补值、原地修改、旧 ID 均拒绝，合法收窄可交付 | [test_result_processor:378](../../tests/test_result_processor.py#L378 "test_only_field_redaction_with_current_metadata_can_be_delivered") |
 | T63 | 仅派发前显式异常映射操作冲突，同名业务码和已派发情形分开处理 | [test_access_execution:128](../../tests/test_access_execution.py#L128 "test_conflict_requires_explicit_signal_before_dispatch") |
 | T64 | 排队、已派发和已完成取消分别保留 not_sent、unknown、completed，迟到结果通过回执核实，拒绝重放，原终态不回写。**MCP-06 T38 联验待办** | [test_access_execution:27](../../tests/test_access_execution.py#L27 "test_cancel_preserves_dispatch_facts")、[test_access_execution:355](../../tests/test_access_execution.py#L355 "test_blocking_write_preserves_principal_and_outcome") |
+
+## 2026-12-20 · T64 与 MCP-06 交接补证
+
+基线 33a3b8e，接入 3d1b92a，联合断言提交 27fd3e7。macOS、Python 3.13.6、MCP SDK 1.30.0。执行 `.venv/bin/python -m pytest -q tests/test_access_execution.py -k cancel_preserves_dispatch_facts`，四项通过。排队、已派发、已完成、阻塞迟到的审计和执行证据已逐次核对。重放未产生第二次副作用，迟到结果通过独立回执核实。详见 [MCP-06 联验记录](../mcp-06-observability/evidence-round-1.md)。此项补充原报告的 T64，T45 原生 Windows 仍待验。

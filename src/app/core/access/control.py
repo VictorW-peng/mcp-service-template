@@ -67,10 +67,10 @@ class AccessControl:
         if principal is None:
             raise denied(Code.UNAUTHENTICATED)
         service = principal.subject_kind is SubjectKind.SERVICE
-        call.authorization = "denied"
         if not principal.scopes.issuperset(policy.required_scopes) or (
             service and policy.operation_id_required
         ):
+            call.authorization = "denied"
             raise denied(Code.ACCESS_DENIED)
         try:
             context = AccessContext(principal, name, arguments, call.request_id)
@@ -87,6 +87,7 @@ class AccessControl:
         if not decision.allowed or (
             service and (decision.result_scope or {}).get("public_only") is not True
         ):
+            call.authorization = "denied"
             raise denied(Code.ACCESS_DENIED, decision.business_code)
         call.authorization = "passed"
         if policy.operation_id_required:
@@ -95,6 +96,7 @@ class AccessControl:
             if not isinstance(operation, str) or not re.fullmatch(OPERATION_ID, operation):
                 raise denied(Code.INVALID_ARGUMENT)
             context = replace(context, operation_id=operation, args_digest=call.digest)
+            call.operation = operation
             call.evidence = WriteEvidence()
         if policy.confirmation_required:
             call.stage = "confirmation"

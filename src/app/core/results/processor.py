@@ -54,6 +54,7 @@ class ResultCallState:
     # Existing transport correlation value, kept only for internal tracing. It is
     # never used as the public identity and never accepted from tool arguments.
     http_request_id: str | None = None
+    statistics: dict | None = None
     phase: Literal["strict_input", "sdk_input", "business", "output", "delivery"] = (
         "strict_input"
     )
@@ -339,7 +340,8 @@ class ResultProcessor:
                 candidate = self._call_result(result, text)
                 if result_size(candidate) <= self.max_output_bytes:
                     rendered = candidate
-        if result_size(rendered) > self.max_output_bytes:
+        size = result_size(rendered)
+        if size > self.max_output_bytes:
             raise output_too_large_failure()
         if list(self._validator.iter_errors(rendered.structuredContent)):
             raise internal_failure(ExecutionState.COMPLETED)
@@ -347,6 +349,11 @@ class ResultProcessor:
         body = rendered.structuredContent
         if body is None or body[key]["request_id"] != current_result_call().request_id:
             raise internal_failure(ExecutionState.COMPLETED)
+        statistics = {"output_bytes":size}
+        if isinstance(result,ListResult):
+            statistics.update(item_count=result.count,truncated=result.truncated,
+                truncation_reason=result.truncation_reason.value if result.truncation_reason else None)
+        current_result_call().statistics=statistics
         return rendered
 
 

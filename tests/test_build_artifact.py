@@ -22,6 +22,8 @@ def test_real_source_artifact_is_complete_and_has_no_independent_services():
     assert "src/app/modules/application.py" in expected
     assert expected <= files.keys()
     assert "src/app/core/nacos/registry.py" in files
+    assert "scripts/verify_observability.py" not in files
+    assert "src/app/observability/audit.py" in files
     assert "windows/start.ps1" in files
     assert "windows/process-job.cs" in files
     assert all(f".env.{environment}" in files for environment in ("local", "test", "production"))

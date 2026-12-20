@@ -17,6 +17,7 @@ from app.core.resources import AppResources
 from app.core.security import RequestSecurityMiddleware
 from app.core.tool_contract import ToolSpec
 from app.core.tools import ServiceMCP
+from app.observability.audit import AuditRecorder, AuditSink, JsonLogAuditSink
 from app.observability.http import install_metrics_endpoint
 from app.observability.logging import configure_logging
 from app.observability.metrics import AppMetrics
@@ -40,6 +41,7 @@ def create_app(
     resources: AppResources | None = None,
     business: BusinessApp | None = None,
     nacos_client_factory=None,
+    audit_sink: AuditSink | None = None,
     delegation_verifier: DelegationVerifier | None = None,
 ) -> FastAPI:
     if business is None:
@@ -47,12 +49,10 @@ def create_app(
 
         business = application
     resolved = settings or load_settings()
-    configure_logging(resolved.observability_log_level)
+    configure_logging(resolved.observability_log_level, resolved.observability_log_format)
     shared = resources or AppResources()
     supervisor = ExecutionSupervisor(resolved.mcp_shutdown_timeout_seconds)
-    execution = replace(
-        build_execution_policy(resolved), _supervisor=supervisor
-    )
+    execution = replace(build_execution_policy(resolved), _supervisor=supervisor)
     result_policy = build_result_policy(resolved)
     mcp = ServiceMCP(
         name=resolved.app_service_name,
@@ -86,6 +86,16 @@ def create_app(
         value=registry,
     )
 
+    metrics = AppMetrics(
+        resolved.observability_metrics_namespace, resolved.observability_metrics_enabled
+    )
+    audit = AuditRecorder(
+        audit_sink if audit_sink is not None else JsonLogAuditSink(),
+        metrics,
+        resolved.observability_audit_queue_size,
+        resolved.observability_audit_drain_timeout_seconds,
+    )
+    observer = mcp.configure_observation(resolved, audit, metrics)
     transport = mcp.streamable_http_app()
 
     @asynccontextmanager
@@ -98,6 +108,7 @@ def create_app(
                 and shared.statuses().get("nacos") != "ready"
             ):
                 raise RuntimeError(shared.error_message("nacos") or "Nacos registration failed")
+            audit.start()
             async with mcp.session_manager.run():
                 app.state.ready = True
                 try:
@@ -106,7 +117,10 @@ def create_app(
                     app.state.ready = False
                     await supervisor.shutdown()
         finally:
-            await shared.close()
+            try:
+                await audit.close()
+            finally:
+                await shared.close()
 
     app = FastAPI(title=resolved.app_service_name, lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.ready = False
@@ -136,8 +150,12 @@ def create_app(
             status_code=200 if ready else 503,
         )
 
-    install_metrics_endpoint(app, AppMetrics(resolved.observability_metrics_namespace))
-    app.add_middleware(RequestSecurityMiddleware, token=resolved.bearer_token_value)
+    app.state.audit = audit
+    app.state.metrics = metrics
+    install_metrics_endpoint(app, metrics, resolved.observability_metrics_token)
+    app.add_middleware(
+        RequestSecurityMiddleware, token=resolved.bearer_token_value, observer=observer
+    )
     # Mount after health/metrics so the SDK serves the exact /mcp endpoint without a redirect.
     app.mount("/", transport)
     return app

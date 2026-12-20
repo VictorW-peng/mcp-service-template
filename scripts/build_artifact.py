@@ -63,7 +63,7 @@ def release_files(root: Path, configs: list[StandardFile] | None = None) -> dict
             raise ValueError(f"Expected source directory: {source}")
         for path in source.rglob("*"):
             relative = path.relative_to(source)
-            if path == root / "scripts/verify_derivation.py":
+            if path in (root / "scripts/verify_derivation.py",root / "scripts/verify_observability.py"):
                 continue
             if any(part in EXCLUDED_DIRECTORIES for part in relative.parts):
                 continue

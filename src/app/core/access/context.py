@@ -1,3 +1,4 @@
+import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -34,6 +35,23 @@ class AccessFacts:
     execution_state: ExecutionState
     failure_stage: str | None
     code: str | None
+    subject_ref: str | None
+    operation_ref: str | None
+    audit_key_id: str | None
+
+    def audit_fields(self):
+        return dict(
+            authentication_status=self.authentication_status,
+            authorization_status=self.authorization_status,
+            confirmation_status=self.confirmation_status,
+            subject_kind=self.subject_kind,
+            subject_ref=self.subject_ref,
+            application_id=self.application_id,
+            operation_ref=self.operation_ref,
+            audit_key_id=self.audit_key_id,
+            receipt_found=self.receipt_found,
+            receipt_execution_state=self.receipt_execution_state,
+        )
 
 
 @dataclass(slots=True)
@@ -51,21 +69,33 @@ class AccessCall:
     stage: str = "authentication"
     state: ExecutionState = ExecutionState.NOT_SENT
     code: str | None = None
+    operation: str | None = None
 
-    def snapshot(self):
+    def snapshot(self, key):
         p = self.principal
+        application = subject_ref = operation_ref = key_id = None
+        if p and self.authentication == "passed":
+            try:
+                application, subject_ref, operation_ref, key_id = key.references(
+                    p.application_id, p.subject_kind.value, p.subject_id, self.operation
+                )
+            except Exception:
+                logging.getLogger("app.security").warning("audit_redaction_failed")
         return AccessFacts(
             self.request_id,
             self.authentication,
             self.authorization,
             self.confirmation,
             p.subject_kind.value if p else None,
-            p.application_id if p else None,
+            application,
             self.receipt_found,
             self.receipt_state,
             self.state,
             self.stage or None,
             self.code,
+            subject_ref,
+            operation_ref,
+            key_id,
         )
 
 
