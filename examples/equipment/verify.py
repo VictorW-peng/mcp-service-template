@@ -23,10 +23,11 @@ import httpx
 
 
 ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
+SERVICE_ROOT = ROOT / "backend"
+if str(SERVICE_ROOT) not in sys.path:
+    sys.path.insert(0, str(SERVICE_ROOT))
+if str(SERVICE_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(SERVICE_ROOT / "src"))
 
 from scripts.build_artifact import release_files  # noqa: E402
 
@@ -101,11 +102,11 @@ def _run(root: Path, *args: object) -> None:
 
 def _entry(root: Path, action: str, *args: str) -> None:
     if os.name == "nt":
-        _run(root, "powershell.exe", "-NoProfile", "-File", f"windows/{action}.ps1", *args)
+        _run(root, "powershell.exe", "-NoProfile", "-File", "dev.ps1", action, *args)
     elif action == "install":
-        (root / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
+        (root / ".venv").symlink_to(SERVICE_ROOT / ".venv", target_is_directory=True)
     else:
-        _run(root, "bash", f"./{action}.sh", *args)
+        _run(root, "bash", "./dev.sh", action, *args)
 
 
 def _equipment_block(environment: str) -> str:
@@ -276,7 +277,7 @@ def _probe_release(release: Path, temp: Path) -> None:
     probe = temp / "probe_release.py"
     probe.write_text(PROBE_SOURCE, encoding="utf-8")
     env = _environment(release)
-    env["VERIFY_REPO_ROOT"] = str(ROOT)
+    env["VERIFY_REPO_ROOT"] = str(SERVICE_ROOT)
     env["SECURITY_BEARER_TOKEN"] = "protocol-test-token"
     env["NACOS_ENABLED"] = "false"
     env["NACOS_REQUIRED"] = "false"
@@ -567,12 +568,12 @@ def verify(external_client_python: Path | None = None) -> None:
         temp = Path(directory).resolve()
         derived = temp / "derived"
         derived.mkdir()
-        for name, data in release_files(ROOT).items():
+        for name, data in release_files(SERVICE_ROOT).items():
             path = derived / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-        shutil.copytree(ROOT / "tests", derived / "tests", ignore=_ignore)
-        shutil.copytree(ROOT / "windows/tests", derived / "windows/tests", ignore=_ignore)
+        shutil.copytree(SERVICE_ROOT / "tests", derived / "tests", ignore=_ignore)
+        shutil.copytree(SERVICE_ROOT / "scripts/windows/tests", derived / "scripts/windows/tests", ignore=_ignore)
         _enable_example(derived)
         _entry(derived, "install")
         _entry(derived, "verify")

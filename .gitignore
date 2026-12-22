@@ -1,20 +1,5 @@
-# Template .env.local/.env.test/.env.production are versioned defaults.
-.env
-.env.*.local
-.env.private
-.venv/
-.venv-windows/
-.runtime/
-wheels/
-dist/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.ruff_cache/
-*.log
-
-# macOS
 .DS_Store
-
-# JetBrains IDE
+.runtime/
 .idea/
+__pycache__/
+.pytest_cache/

@@ -1,34 +1,26 @@
 # Python MCP Template
 
+本页命令与源码路径默认相对服务根目录 `backend/`。
+
 单进程 MCP 服务模板：一个 ASGI 应用、一个 /mcp 入口、一套依赖和配置，启动时把工具契约与运行端点登记到 Nacos。模板只带 `modules/demo/` 一个示例模块，业务模块由派生工程自己新增。
 
 ## 代码结构
 
 ```text
 mcp-service-template/
-  src/app/
-    main.py                 唯一 ASGI 入口
-    core/
-      application.py        应用装配与 lifespan
-      config.py             核心配置与模块配置基类
-      resources.py          共享资源生命周期与就绪状态
-      execution/            策略、并发、超时、HTTP 客户端与受控查询
-      security.py           入口鉴权与请求 ID
-      tool_contract.py      工具输入契约规范化、比较与快照
-      nacos/                注册编排、SDK 适配与失败分类
-    modules/
-      application.py        显式业务模块清单
-      demo/
-        config.py           示例模块独立配置
-        mcp.py              工具注册
-        schemas.py          输入输出模型
-        service.py          业务逻辑
-        errors.py           错误码
-    observability/          日志和指标
+  backend/                  完整服务根目录（下文命令与源码路径默认相对它）
+    src/app/
+      main.py               唯一 ASGI 入口
+      core/                 应用装配、配置、资源、执行、安全、契约与 Nacos
+      modules/              显式业务模块清单与 demo 示例
+      observability/        日志和指标
+    tests/                  单元、装配与 MCP 协议测试
+    scripts/                打包器、验收脚本
+      linux/                Linux 进程与工程操作
+      windows/              Windows 原生实现
+    dev.sh / dev.ps1        Linux / Windows 统一开发入口
+    Dockerfile、compose.yaml、.env.*、pyproject.toml、uv.lock、uv.toml
   examples/equipment/       可选设备巡检示例（默认不注册、不入包）
-  tests/                    单元、装配与 MCP 协议测试
-  scripts/                  生命周期公共函数、打包器、Nacos 验收脚本
-  windows/                  Windows 原生入口
   docs/                     结构、迁移与开发约定
 ```
 
@@ -47,24 +39,28 @@ mcp-service-template/
 
 ## 安装与运行
 
-Python >=3.13、uv；Linux 启停脚本需要 /proc、setsid、flock。Windows 原生操作使用 [windows/](../windows/README.md) 中的 PowerShell 入口；macOS 只保证测试与构建可用，进程管理脚本未验收。不能跨系统复制 .venv。
+部署使用 [Docker 镜像](docker.md)，以下步骤供直接在宿主机开发时使用。
 
-在本程序目录执行：
+Python >=3.13、uv；Linux 启停脚本需要 /proc、setsid、flock。Windows 原生操作使用 [backend/dev.ps1](../backend/dev.ps1)，说明见 [backend/scripts/windows/README.md](../backend/scripts/windows/README.md)；macOS 只保证测试与构建可用，进程管理脚本未验收。不能跨系统复制 .venv。
+
+在服务根目录 `backend/` 执行：
 
 ```bash
-bash ./install.sh
+bash ./dev.sh install
 # 标准配置已随源码提供；检查 .env.local，并通过环境注入实际凭据。
-bash ./start.sh local
-bash ./restart.sh local
-bash ./stop.sh
-bash ./verify.sh
-bash ./build.sh production
-bash ./clean.sh
+bash ./dev.sh start local
+bash ./dev.sh restart local
+bash ./dev.sh stop
+bash ./dev.sh verify
+bash ./dev.sh build production
+bash ./dev.sh clean
 ```
 
-start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产进程仍由外部交付流程管理。PID 和进程日志位于 `.runtime/<项目名>.pid`、`.runtime/<项目名>.log`。
+`bash dev.sh start` 只复用已安装环境，不重锁、不自动安装依赖；生产进程仍由外部交付流程管理。PID 和进程日志位于 `.runtime/<项目名>.pid`、`.runtime/<项目名>.log`。
 
-依赖版本由 uv.lock 锁定，MCP SDK 使用官方 v1 FastMCP。只有依赖变化才执行 `bash ./install.sh --refresh-lock`。更换内网源只修改 uv.toml，安装离线导出锁定版本和哈希，再按指定源执行 `uv pip sync --require-hashes`。
+入口动作与 Windows `dev.ps1` 同名：`install`、`run`、`start`、`restart`、`stop`、`status`、`logs`、`test`、`verify`、`build`、`clean`。`run` 在前台运行并按 Ctrl+C 停服，`status` 显示 PID、环境与健康地址（未运行退出 3），`logs` 跟随最近 100 行日志，`test` 把参数交给 pytest 且无需停服。`install`、`verify`、`build` 与 `clean` 要求先停服。
+
+依赖版本由 uv.lock 锁定，MCP SDK 使用官方 v1 FastMCP。只有依赖变化才执行 `bash ./dev.sh install --refresh-lock`。更换内网源只修改 uv.toml，安装离线导出锁定版本和哈希，再按指定源执行 `uv pip sync --require-hashes`。
 
 ## 配置与安全
 
@@ -84,7 +80,7 @@ start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产�
 
 ## Nacos 注册
 
-三环境默认禁用。升级时检查本机覆盖和进程变量。要恢复旧生产策略，显式设置 NACOS_ENABLED=true 和 NACOS_REQUIRED=true，并配置登记地址、凭据及允许的 Host。离线专项使用 verify.sh --nacos，含专项全量使用 --all，Windows 分别使用 -Nacos 和 -All。启动时按 APP_SERVICE_NAME、APP_SERVICE_VERSION 发布定义并注册运行端点；同一版本重启幂等，工具契约变化必须升版本。
+三环境默认禁用。升级时检查本机覆盖和进程变量。要恢复旧生产策略，显式设置 NACOS_ENABLED=true 和 NACOS_REQUIRED=true，并配置登记地址、凭据及允许的 Host。离线专项使用 bash dev.sh verify --nacos，含专项全量使用 --all，Windows 分别使用 -Nacos 和 -All。启动时按 APP_SERVICE_NAME、APP_SERVICE_VERSION 发布定义并注册运行端点；同一版本重启幂等，工具契约变化必须升版本。
 
 - NACOS_ENABLED：是否注册；关闭后不连 Nacos。
 - NACOS_SERVER_ADDR、NACOS_NAMESPACE、NACOS_USERNAME、NACOS_PASSWORD：注册中心地址与凭据；Nacos 客户端需要 8848 与 9848 两个端口。
@@ -98,13 +94,13 @@ start.sh 只复用已安装环境，不重锁、不自动安装依赖；生产�
 
 ## 测试与交付
 
-verify.sh 在同一个环境执行 Ruff 和默认 pytest，收集前排除 Nacos 专项。单元测试覆盖配置校验、工具限额、契约比较和失败分类；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，并验证鉴权、未知工具和限额错误。
+`bash dev.sh verify` 在同一个环境执行 Ruff 和默认 pytest，收集前排除 Nacos 专项。单元测试覆盖配置校验、工具限额、契约比较和失败分类；统一入口测试通过官方 MCP Client 完成 initialize、tools/list、tools/call，并验证鉴权、未知工具和限额错误。
 
 发布前运行 `python scripts/contract_snapshot.py`：它使用 local 设置并关闭 Nacos，把当前 `tools/list` 与 `tests/contracts/demo-tools.json` 比较；有差异时输出 unified diff 并以非零退出，只有 `--write` 才更新快照。工具元数据与 annotations 不属于 Nacos 的输入契约比较，由这份受版本控制的快照审阅。
 
-build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项目名>-<版本>-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本、文档和 Windows 入口，排除 tests/、windows/tests/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
+`bash dev.sh build` 默认 production，只检查解释器与锁文件后生成 `dist/<项目名>-<版本>-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本和 Windows 入口，排除 tests/、scripts/windows/tests/、docs/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
 
-在模板开发目录运行 `.venv/bin/python scripts/verify_derivation.py`，Windows 使用 `.venv-windows\Scripts\python.exe scripts/verify_derivation.py` 并预备离线安装缓存。脚本在临时副本初始化、删除 demo、装入双模块，再删除一个模块。两轮均运行通用验证和官方客户端，最后构建 local、核验归档和包内校验和、解包并直连。直连显式关闭 `NACOS_ENABLED`、`NACOS_REQUIRED`。发布包携带 `template.json` 和存在时的 `application.json`，派生验收入口及夹具只随开发源码提供。
+在模板开发目录运行 `.venv/bin/python scripts/verify_derivation.py`，Windows 使用 `.venv\Scripts\python.exe scripts/verify_derivation.py` 并预备离线安装缓存。脚本在临时副本初始化、删除 demo、装入双模块，再删除一个模块。两轮均运行通用验证和官方客户端，最后构建 local、核验归档和包内校验和、解包并直连。直连显式关闭 `NACOS_ENABLED`、`NACOS_REQUIRED`。发布包携带 `template.json` 和存在时的 `application.json`，派生验收入口及夹具只随开发源码提供。
 
 本工程在自己的目录独立构建和交付，没有仓库根统一发布层。迁移差异和客户端切换方式见 docs/structure.md。
 
@@ -131,7 +127,7 @@ build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项�
 
 严格输入用 `ToolRegistry.tool(..., strict_input=True)` 显式选择，公开 `inputSchema.additionalProperties=false`，并在 SDK 预处理前拒绝额外字段和原始非字符串字段；未选择时保持原 demo 工具的默认行为。
 
-设备巡检示例的启用、配置片段、两个工具契约、四种数据源和独立验收见 [设备示例](../examples/equipment/README.md)。在模板仓库执行 `.venv/bin/python examples/equipment/verify.py`，会在临时派生副本跑四种 local 模式、快照、构建、校验和与解包后的官方客户端调用；默认 `verify.sh` 不扫描根 `examples/`，也不把示例打入包。
+设备巡检示例的启用、配置片段、两个工具契约、四种数据源和独立验收见 [设备示例](../examples/equipment/README.md)。在模板仓库执行 `backend/.venv/bin/python examples/equipment/verify.py`，会在临时派生副本跑四种 local 模式、快照、构建、校验和与解包后的官方客户端调用；默认 `bash dev.sh verify` 不扫描根 `examples/`，也不把示例打入包。
 
 关闭阶段先撤销就绪并禁止新准入，清空排队，在 `MCP_SHUTDOWN_TIMEOUT_SECONDS` 的共享预算内等待在途调用，超时后取消可取消的异步任务；随后退出 MCP 会话管理器、逆序释放资源。仍被线程使用的资源通过 `runner.finish_with(finalizer)` 延迟到最后一个真实调用结束后再释放，不阻塞其他资源清理。Linux 启动脚本同时传入 `--timeout-graceful-shutdown`，Windows 把同一预算记录进启动状态并传给 Job Object 等待窗口；进程归属核验保持不变。
 
@@ -144,4 +140,4 @@ build.sh 默认 production，只检查解释器与锁文件后生成 `dist/<项�
 - 限额：`MCP_MAX_OUTPUT_BYTES` 默认 65536、硬上限 1048576；`ResultPolicy` 在应用层，`ModuleContext.results` 可经 `ModuleDefinition.result_max_bytes` 收紧，`ToolResultPolicy.max_output_bytes` 再收紧，不能放宽。超限按实际成功 `CallToolResult` 的紧凑 UTF-8 JSON 计量；仅显式 `truncate` 的列表按原顺序保留最长完整前缀并标 `size_limit`，否则 `OUTPUT_TOO_LARGE`。摘要可选，只在最终公开结果上调用一次。
 - `OutputPolicy` 只能收窄公开模型；`OutputContext` 只含工具名、公开请求 ID 与可信 `scope`。日志清洗覆盖 SDK 的载荷型 warning/error，`scripts/verify_nacos.py` 只输出阶段、安全标识和校验结论。
 
-完整注册方式、字段不变量、错误表、安全说明及 1.2→1.3 迁移见 [工具结果、错误与数据量控制](results.md)。默认验证：`bash ./verify.sh`；设备独立验证：`.venv/bin/python examples/equipment/verify.py`。
+完整注册方式、字段不变量、错误表、安全说明及 1.2→1.3 迁移见 [工具结果、错误与数据量控制](results.md)。默认验证：`bash ./dev.sh verify`；设备独立验证：`backend/.venv/bin/python examples/equipment/verify.py`。

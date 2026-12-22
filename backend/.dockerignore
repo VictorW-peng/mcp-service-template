@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.toml
+!uv.lock
+!template.json
+!application.json
+!.env.local
+!.env.test
+!.env.production
+!scripts/template.py
+!src/**/*.py
+src/**/tests/**
+src/**/.*
+src/**/__pycache__/**
+src/**/.*/**

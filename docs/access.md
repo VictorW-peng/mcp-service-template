@@ -61,6 +61,6 @@ access = ToolAccessPolicy(
 在模板根目录用以下命令复验，解释器路径按本机环境调整。
 
 ```bash
-.venv/bin/python examples/equipment/verify.py \
+backend/.venv/bin/python examples/equipment/verify.py \
   --external-client-python ../agent-service-template/backend/.venv/bin/python
 ```

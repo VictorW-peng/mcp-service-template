@@ -153,18 +153,18 @@ async def alarms(workshop_id: str) -> AlarmResult:
 1. 在派生工程复制 1.3 的模块源码与 `tests/equipment/`，替换配置里的定义版本为 1.3，审阅 `tests/contracts/equipment-tools.json` 的差异。旧版快照保留在 Git 历史中，不覆盖 Nacos 同版本定义。
 2. 更新调用方：读取 `structuredContent` 顶层业务字段；若需要文本，显式配置安全摘要或使用自己的展示层；失败时分支判断 `isError` 与 `_meta["app/tool_error"].code`，不要依赖提示语；`unknown` 不自动重放。
 3. 回退时把调用方与独立端点恢复到配套 1.2 制品和旧绑定，保留 1.3 历史；无数据库迁移。
-4. 运行 `.venv/bin/python examples/equipment/verify.py`，验证派生初始化、1.4 快照、四种数据源、构建解包与官方客户端直连。
+4. 运行 `backend/.venv/bin/python examples/equipment/verify.py`，验证派生初始化、1.4 快照、四种数据源、构建解包与官方客户端直连。
 
 外部客户端 2.3.0 专项已用显式指定的 `--external-client-python` 解释器实测 T51–T53（协商协议 2025-11-25、列举、空文本、读取 status/列表、完整错误元数据、元数据缺失/未知码/非法状态/缺失成功数据的降级、依赖超时与客户端先超时）；原始证据在开发仓库 `.scratch/mcp-04-tool-results/evidence-external-client.json`。未指定该选项时不会查找兄弟仓库或运行专项；Agent 真实模型消费、真实身份与审计仍由后续任务验证。
 
 ## 验证入口
 
 ```bash
-bash ./verify.sh
+bash ./dev.sh verify
 .venv/bin/python scripts/contract_snapshot.py                 # 默认 demo 0.2.0 快照不变
 .venv/bin/python scripts/verify_derivation.py
-.venv/bin/python examples/equipment/verify.py                 # 设备 1.4 派生验收
-.venv/bin/python examples/equipment/verify.py \
+backend/.venv/bin/python examples/equipment/verify.py                 # 设备 1.4 派生验收
+backend/.venv/bin/python examples/equipment/verify.py \
   --external-client-python ../agent-service-template/backend/.venv/bin/python
 ```
 

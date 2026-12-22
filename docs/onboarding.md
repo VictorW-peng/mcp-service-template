@@ -34,8 +34,8 @@ rsync -a \
   --exclude .runtime --exclude dist --exclude .scratch \
   --exclude .env --exclude .env.private --exclude '.env.*.local' --exclude .pytest_cache --exclude .ruff_cache --exclude __pycache__ --exclude wheels \
   /path/to/mcp-service-template/ /path/to/my-service/
-cd /path/to/my-service
-printf '\n来源模板提交 `%s`\n' "$source_commit" >> README.md
+cd /path/to/my-service/backend
+printf '\n来源模板提交 `%s`\n' "$source_commit" >> ../README.md
 ```
 
 不复制的原因：`.venv` 跨机器不可复用；`.runtime` 是进程状态；`.scratch` 是本地笔记；`.env.<env>.local` 是别人的真实凭据。
@@ -124,9 +124,9 @@ ORDER_MAX_ITEMS=50
 ## 5. 本地跑通（不连 Nacos）
 
 ```bash
-bash ./install.sh
-bash ./verify.sh
-NACOS_ENABLED=false NACOS_REQUIRED=false bash ./start.sh local
+bash ./dev.sh install
+bash ./dev.sh verify
+NACOS_ENABLED=false NACOS_REQUIRED=false bash ./dev.sh start local
 curl -s http://127.0.0.1:18082/health/readiness
 ```
 
@@ -134,14 +134,14 @@ curl -s http://127.0.0.1:18082/health/readiness
 
 这一步必须绿。后面 Nacos 出问题，才能区分是注册的问题还是业务的问题。
 
-macOS 上 `start.sh` 会拒绝执行（依赖 Linux 的 `/proc`），改用：
+macOS 上 `bash dev.sh start` 会拒绝执行（依赖 Linux 的 `/proc`），改用：
 
 ```bash
 APP_ENV=local NACOS_ENABLED=false NACOS_REQUIRED=false PYTHONPATH=src .venv/bin/python -m uvicorn app.main:app \
   --app-dir src --host 127.0.0.1 --port 18082
 ```
 
-Windows 用 `windows\start.ps1 local`。
+Windows 用 `.\dev.ps1 start local`。
 
 ---
 
@@ -205,7 +205,7 @@ MCP_ALLOWED_HOSTS='["127.0.0.1:*","localhost:*","10.0.0.20:*"]'
 ## 8. 启动并确认注册成功
 
 ```bash
-APP_ENV=test bash ./start.sh test
+APP_ENV=test bash ./dev.sh start test
 ```
 
 三处证据，缺一不可：
@@ -269,12 +269,12 @@ python scripts/verify_nacos.py \
 
 HTTP、异步 SDK、同步 SDK 和受控查询分别使用 `HttpClient`、`CallRunner.run_async`、`CallRunner.run_blocking`、`QueryLimits`。一次业务调用可用 `async with runner.budget():` 共享同一个截止时间，内层不能续期。新增的 `MCP_*` 公共配置（含 `MCP_MAX_OUTPUT_BYTES`）及硬上限见[使用与配置指南](guide.md)。
 
-模板根级 `examples/equipment/` 提供完整的设备巡检示例和启用步骤：它默认不注册、不入包，只有复制到自己派生工程的 `src/app/modules/` 并合并三份环境配置后才启用。示例使用 `equipment` 服务名、定义版本 `1.4`（软件版本仍为 1.0.0）。按[访问控制](access.md)配置委托和确认后，可用 `status`、`alarms`、`acknowledge_alarm` 和 `get_operation_receipt`；`EQUIPMENT_SOURCE` 可在 `http`、`async_sdk`、`sync_sdk`、`query` 间切换，模拟数据只允许 `APP_ENV=local`。成功结果带 `result_meta` 且 `content=[]`，`alarms` 用 `ListResult` 完整性字段，失败用 `_meta["app/tool_error"]` 公共码；从 1.2 升级的输出差异与回退见[结果契约](results.md)。在模板仓库运行 `.venv/bin/python examples/equipment/verify.py` 会独立验收启用、快照、构建和解包调用；详见[设备示例](../examples/equipment/README.md)。
+模板根级 `examples/equipment/` 提供完整的设备巡检示例和启用步骤：它默认不注册、不入包，只有复制到自己派生工程的 `src/app/modules/` 并合并三份环境配置后才启用。示例使用 `equipment` 服务名、定义版本 `1.4`（软件版本仍为 1.0.0）。按[访问控制](access.md)配置委托和确认后，可用 `status`、`alarms`、`acknowledge_alarm` 和 `get_operation_receipt`；`EQUIPMENT_SOURCE` 可在 `http`、`async_sdk`、`sync_sdk`、`query` 间切换，模拟数据只允许 `APP_ENV=local`。成功结果带 `result_meta` 且 `content=[]`，`alarms` 用 `ListResult` 完整性字段，失败用 `_meta["app/tool_error"]` 公共码；从 1.2 升级的输出差异与回退见[结果契约](results.md)。在模板仓库运行 `backend/.venv/bin/python examples/equipment/verify.py` 会独立验收启用、快照、构建和解包调用；详见[设备示例](../examples/equipment/README.md)。
 
 ## 一页速查
 
 ```text
 记录提交并复制 → init 和 check → 替换模块、专测和配置 → 提升定义版本
-     → verify.sh 绿 → 配 .env.test.local → 升版本 → start.sh test
+     → bash dev.sh verify 绿 → 配 .env.test.local → 升版本 → bash dev.sh start test
      → readiness 里 nacos=ready → verify_nacos.py 退出码 0
 ```

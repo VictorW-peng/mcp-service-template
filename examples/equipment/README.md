@@ -93,9 +93,9 @@ HTTP 4xx/5xx 不凭状态码单独推断上游拒绝：只有业务协议响应 
 在已启用示例的派生工程中可分别执行：
 
 ```bash
-bash ./verify.sh
+bash ./dev.sh verify
 .venv/bin/python scripts/contract_snapshot.py --snapshot tests/contracts/equipment-tools.json
-bash ./build.sh local
+bash ./dev.sh build local
 ```
 
 `examples/` 不在构建白名单内；复制到派生工程 `src/app/modules/` 的示例源码会在启用后随源码入包，但 `.env.*.local`、`tests/`、`.scratch/`、`.runtime/`、`.venv/` 均不入包。
