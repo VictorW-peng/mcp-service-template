@@ -12,10 +12,15 @@ Usage: bash service.sh <action> [arguments]
   test <pytest selectors>         Run selected tests without stopping
   verify [--nacos|--all]          Run Ruff and tests (default excludes Nacos)
   clean                            Clean verification caches while stopped
-Linux only: install | check | run | start | restart production
+Linux lifecycle: check production | run/start/restart production
 Configuration: .env.local (default) or .env.test. Do not commit local credentials.
 HELP
   exit 0
+fi
+
+if [ "$(uname -s)" != Linux ]; then
+  echo "service.sh requires Linux; Windows uses service.ps1." >&2
+  exit 1
 fi
 
 SERVICE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -38,7 +43,7 @@ if [ ! -d "$SERVICE_ROOT/tests" ]; then
 fi
 case "$action" in
   check)
-    [[ $# == 1 && $1 == production && $(uname -s) == Linux ]] || usage_error
+    [[ $# == 1 && $1 == production ]] || usage_error
     production_check ;;
   run|start|restart)
     prepare_start "$@"
@@ -65,7 +70,7 @@ case "$action" in
     export PYTHONPATH="${SERVICE_ROOT}/src"
     exec "$VENV_PYTHON" -m pytest "$@" ;;
   install)
-    [[ $# -eq 0 || ( $# -eq 1 && ( "$1" = --refresh-lock || ( "$1" = production && $(uname -s) == Linux ) ) ) ]] || usage_error
+    [[ $# -eq 0 || ( $# -eq 1 && ( "$1" = --refresh-lock || "$1" = production ) ) ]] || usage_error
     lock_runtime
     require_stopped
     cd "$SERVICE_ROOT"

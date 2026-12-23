@@ -1,6 +1,6 @@
 # MCP 后端
 
-本目录是自包含的服务根目录。开发命令统一使用本目录的 `service.sh`（Linux 和 macOS）和 `service.ps1`（Windows）的同名动作；平台实现位于 `scripts/linux/`、`scripts/macos/` 与 `scripts/windows/`。Windows 使用 `.venv/`，进程记录在 `.runtime/windows/`。
+本目录是自包含的服务根目录。开发命令统一使用本目录的 `service.sh`（Linux）和 `service.ps1`（Windows）的同名动作；平台实现位于 `scripts/linux/` 与 `scripts/windows/`。Windows 使用 `.venv/`，进程记录在 `.runtime/windows/`。
 
 本目录是一个单进程 MCP 服务：复制后作为独立项目使用。模板不内置业务模块，只保留 `modules/demo/` 作为工具注册的示例。
 

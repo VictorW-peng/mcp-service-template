@@ -19,10 +19,3 @@ __pycache__/
 # JetBrains IDE
 .idea/
 
-# Local-only development and verification files (kept on disk, not published)
-/tests/
-/scripts/*
-!/scripts/template.py
-!/scripts/linux/
-!/scripts/macos/
-!/scripts/windows/

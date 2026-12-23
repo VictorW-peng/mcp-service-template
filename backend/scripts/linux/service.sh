@@ -6,8 +6,6 @@ UV_CONFIG="${SERVICE_ROOT}/uv.toml"
 VENV_PYTHON="${SERVICE_ROOT}/.venv/bin/python"
 export UV_PROJECT_ENVIRONMENT="${SERVICE_ROOT}/.venv"
 unset PYTHONPATH VIRTUAL_ENV
-SYSTEM=$(uname -s)
-DARWIN_SESSION="$SERVICE_ROOT/scripts/macos/session.py"
 
 require_python() {
   test -x "${VENV_PYTHON}" || { echo "Run bash service.sh install first." >&2; return 1; }
@@ -42,19 +40,12 @@ check_process_records() {
 }
 
 lock_runtime() {
+  command -v flock >/dev/null || { echo "flock is required." >&2; return 1; }
   test ! -L "${RUNTIME_DIR}" || { echo "Refusing symlink runtime directory." >&2; return 1; }
   mkdir -p "${RUNTIME_DIR}"
   test ! -L "${RUNTIME_DIR}/control.lock" || { echo "Refusing linked control lock." >&2; return 1; }
-  if [ "$SYSTEM" = Darwin ]; then
-    exec 9>>"$RUNTIME_DIR/control.lock"
-    python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null ||
-      { echo "Cannot acquire lifecycle lock. Check Python and concurrent operations." >&2; return 1; }
-  elif command -v flock >/dev/null; then
-    exec 9>>"${RUNTIME_DIR}/control.lock"
-    flock -n 9 || { echo "Another lifecycle operation is in progress." >&2; return 1; }
-  else
-    echo "flock is required." >&2; return 1
-  fi
+  exec 9>>"${RUNTIME_DIR}/control.lock"
+  flock -n 9 || { echo "Another lifecycle operation is in progress." >&2; return 1; }
 }
 
 process_alive() {
@@ -64,10 +55,6 @@ process_alive() {
 managed_process() {
   local process_pid="$1"
   process_alive "${process_pid}" || return 1
-  if [ "$SYSTEM" = Darwin ]; then
-    "$VENV_PYTHON" -I "$DARWIN_SESSION" "$process_pid" >/dev/null
-    return
-  fi
   test -r "/proc/${process_pid}/environ" || return 1
   process_settings "$process_pid" | grep -Fx "MCP_TEMPLATE_MANAGED_ROOT=${SERVICE_ROOT}" >/dev/null || return 1
   test "$(ps -o sid= -p "${process_pid}" | tr -d '[:space:]')" = "${process_pid}"
@@ -82,18 +69,14 @@ service_ready() {
 }
 
 process_settings() {
-  if [ "$SYSTEM" = Darwin ]; then
-    "$VENV_PYTHON" -I "$DARWIN_SESSION" "$1"
-  else
-    local entry
-    while IFS= read -r -d '' entry; do
-      case "$entry" in
-        APP_ENV=*|MCP_TEMPLATE_MANAGED_LISTENER=*|MCP_TEMPLATE_MANAGED_ROOT=*)
-          [[ $entry != *$'\n'* ]] || return 1
-          printf '%s\n' "$entry" ;;
-      esac
-    done < "/proc/$1/environ"
-  fi
+  local entry
+  while IFS= read -r -d '' entry; do
+    case "$entry" in
+      APP_ENV=*|MCP_TEMPLATE_MANAGED_LISTENER=*|MCP_TEMPLATE_MANAGED_ROOT=*)
+        [[ $entry != *$'\n'* ]] || return 1
+        printf '%s\n' "$entry" ;;
+    esac
+  done < "/proc/$1/environ"
 }
 
 report_readiness() {
@@ -175,9 +158,9 @@ production_check() {
 
 prepare_start() {
   APP_ENV=local
-  if [[ "${1:-}" = local || "${1:-}" = test || ( "$SYSTEM" = Linux && "${1:-}" = production ) ]]; then APP_ENV="$1"; shift; fi
+  if [[ "${1:-}" = local || "${1:-}" = test || "${1:-}" = production ]]; then APP_ENV="$1"; shift; fi
   if [ "$#" -ne 0 ]; then
-    echo "Usage: bash service.sh $action [local|test|production on Linux]" >&2; exit 2
+    echo "Usage: bash service.sh $action [local|test|production]" >&2; exit 2
   fi
   lock_runtime
   if [ "$action" = run ]; then
@@ -185,7 +168,7 @@ prepare_start() {
     require_stopped
     cd "${SERVICE_ROOT}"
   else
-    if [ "$SYSTEM" = Linux ]; then command -v setsid >/dev/null || exit 1; fi
+    command -v setsid >/dev/null || { echo "setsid is required." >&2; exit 1; }
     for cmd in ps tr grep curl stat tail cat; do
       command -v "$cmd" >/dev/null || { echo "$cmd is required." >&2; exit 1; }
     done
@@ -224,17 +207,10 @@ start_service() {
   fi
   [ ! -L "${PROCESS_LOG_FILE}" ] || { echo "Refusing linked log file." >&2; exit 1; }
   : >>"${PROCESS_LOG_FILE}"
-  local -a session
-  if [ "$SYSTEM" = Darwin ]; then
-    offset=$(stat -f %z "$PROCESS_LOG_FILE")
-    session=("$VENV_PYTHON" -I "$DARWIN_SESSION" start)
-  else
-    offset=$(stat -c %s "$PROCESS_LOG_FILE")
-    session=(setsid)
-  fi
+  offset=$(stat -c %s "$PROCESS_LOG_FILE")
   [ ! -L "$WAIT_RECORD.next" ] || { echo "Refusing linked wait record." >&2; exit 1; }
   MCP_TEMPLATE_MANAGED_ROOT="${SERVICE_ROOT}" MCP_TEMPLATE_MANAGED_LISTENER="${LISTENER_MARK}" \
-    "${session[@]}" "${SERVER_COMMAND[@]}" >>"${PROCESS_LOG_FILE}" 2>&1 < /dev/null 9>&- &
+    setsid "${SERVER_COMMAND[@]}" >>"${PROCESS_LOG_FILE}" 2>&1 < /dev/null 9>&- &
   pid="$!"
   printf '%s\n' "${pid}" > "${PID_FILE}.next"
   mv "${PID_FILE}.next" "${PID_FILE}"

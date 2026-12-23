@@ -134,7 +134,7 @@ curl -s http://127.0.0.1:18082/health/readiness
 
 这一步必须绿。后面 Nacos 出问题，才能区分是注册的问题还是业务的问题。
 
-macOS 使用同一组 Bash 开发命令。正式构建与生产部署见[交付指南](releases/README.md)。
+macOS 不属于受支持的开发平台。正式构建与生产部署见[交付指南](releases/README.md)。
 
 Windows 用 `.\service.ps1 start local`。
 

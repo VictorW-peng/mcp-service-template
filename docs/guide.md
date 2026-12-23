@@ -17,9 +17,8 @@ mcp-service-template/
     tests/                  单元、装配与 MCP 协议测试
     scripts/                打包器、验收脚本
       linux/                Linux 进程与工程操作
-      macos/                macOS 会话归属校验
       windows/              Windows 原生实现
-    service.sh / service.ps1  Linux、macOS 和 Windows 开发入口
+    service.sh / service.ps1  Linux / Windows 开发入口
     Dockerfile、compose.yaml、.env.*、pyproject.toml、uv.lock、uv.toml
   examples/equipment/       可选设备巡检示例（默认不注册、不入包）
   docs/                     结构、迁移与开发约定
@@ -42,7 +41,7 @@ mcp-service-template/
 
 生产部署见[源码与镜像交付](releases/README.md)，以下步骤供直接在宿主机开发时使用。
 
-Python >=3.13、uv；Linux 启停脚本需要 /proc、setsid、flock。Windows 原生操作使用 [backend/service.ps1](../backend/service.ps1)，说明见 [backend/scripts/windows/README.md](../backend/scripts/windows/README.md)；macOS 通过 Python 3、ps 和 Bash 管理开发进程。不能跨系统复制 .venv。
+Python >=3.13、uv；Linux 启停脚本需要 /proc、setsid、flock。Windows 原生操作使用 [backend/service.ps1](../backend/service.ps1)，说明见 [backend/scripts/windows/README.md](../backend/scripts/windows/README.md)；macOS 不属于受支持的开发平台，进程管理脚本只支持 Linux 和 Windows。不能跨系统复制 .venv。
 
 在服务根目录 `backend/` 执行：
 

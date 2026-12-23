@@ -19,7 +19,7 @@ bash ./service.sh restart local
 bash ./service.sh stop
 ```
 
-Python >=3.13、uv；Linux 和 macOS 使用 Bash 管理进程，不能跨系统复制 .venv。Windows 使用 [backend/service.ps1](backend/service.ps1)，说明见 [backend/scripts/windows/README.md](backend/scripts/windows/README.md)。
+Python >=3.13、uv；Linux 使用 Bash 管理进程，不能跨系统复制 .venv。Windows 使用 [backend/service.ps1](backend/service.ps1)，说明见 [backend/scripts/windows/README.md](backend/scripts/windows/README.md)。
 
 真实配置、凭据和运行数据不入包。
 
