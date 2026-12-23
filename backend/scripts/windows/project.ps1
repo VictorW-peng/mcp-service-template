@@ -77,13 +77,8 @@ function Invoke-ProjectAction([string]$Action, [string]$Environment) {
     switch ($Action) {
         'install' { Install-Python }
         'verify' { Verify-Python }
-        'build' {
-            Assert-PythonReady
-            Invoke-Tool $script:Uv @('lock', '--check', '--offline')
-            Invoke-Tool $script:Python @('scripts/build_artifact.py', $Environment)
-        }
         'clean' {
-            $targets = @('dist', '.pytest_cache', '.ruff_cache', '.mypy_cache', '__pycache__')
+            $targets = @('.pytest_cache', '.ruff_cache', '.mypy_cache', '__pycache__')
             foreach ($folder in @('src', 'scripts', 'tests')) {
                 $path = Assert-SafePath (Join-Path $script:Root $folder)
                 if (Test-Path -LiteralPath $path) {
@@ -91,7 +86,7 @@ function Invoke-ProjectAction([string]$Action, [string]$Environment) {
                 }
             }
             Remove-Outputs $targets
-            Write-Output 'Build/check outputs removed; configuration, virtual environment and runtime retained.'
+            Write-Output 'Verification caches removed; configuration, virtual environment and runtime retained.'
         }
         'run' {
             Assert-PythonReady

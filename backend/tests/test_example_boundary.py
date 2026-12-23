@@ -1,13 +1,8 @@
 from pathlib import Path
 
-from scripts.build_artifact import release_files
+
 from app.modules import application
 from app.extensions import BusinessApp
-
-
-def test_optional_example_is_not_part_of_the_default_release_whitelist():
-    files = release_files(Path(__file__).resolve().parents[1])
-    assert not any(name == "examples" or name.startswith("examples/") for name in files)
 
 
 def test_checkout_template_application_only_registers_demo():

@@ -49,13 +49,41 @@ def template_identity(root: Path) -> dict[str, str]:
     return _manifest(root / "template.json", {"name", "version"})
 
 
+def validate_source(repository: str, commit: str) -> None:
+    if not (
+        isinstance(repository, str)
+        and re.fullmatch(
+            r"https://[A-Za-z0-9.-]+(?::[0-9]+)?(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)+", repository
+        )
+        and isinstance(commit, str)
+        and re.fullmatch(r"[a-fA-F0-9]{40}(?:[a-fA-F0-9]{24})?", commit)
+        and commit.strip("0")
+    ):
+        raise ValueError(
+            "Provide --template-repository (credential-free HTTPS) and --template-commit (full SHA)"
+        )
+
+
+def application_identity(root: Path) -> dict:
+    app = _manifest(root / "application.json", {"name", "version", "template"})
+    baseline = app["template"]
+    template = template_identity(root)
+    if not isinstance(baseline, dict) or app["name"].lower() == template["name"].lower():
+        raise ValueError("Invalid application.json")
+    if set(baseline) == {"name", "version", "repository", "commit"}:
+        validate_source(baseline["repository"], baseline["commit"])
+    elif set(baseline) != set(template):
+        raise ValueError("Invalid template source fields")
+    if any(baseline[k] != v for k, v in template.items()):
+        raise ValueError("application.json conflicts with template.json")
+    return app
+
+
 def project_identity(root: Path, files: list[StandardFile] | None = None) -> dict[str, str]:
     template = template_identity(root)
     path = root / "application.json"
     if path.exists() or path.is_symlink():
-        app = _manifest(path, {"name", "version", "template"})
-        if app["template"] != template or app["name"].lower() == template["name"].lower():
-            raise ValueError("application.json conflicts with template.json")
+        app = application_identity(root)
         return {"name": app["name"], "version": app["version"]}
     with (root / "pyproject.toml").open("rb") as stream:
         project = tomllib.load(stream)["project"]

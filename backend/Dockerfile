@@ -1,11 +1,11 @@
-FROM python:3.13-slim AS base
+FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS base
 WORKDIR /service
 
 FROM base AS dependencies
 COPY uv.toml ./
 RUN pip install --no-cache-dir --index-url "$(python -c 'import tomllib; print(tomllib.load(open("uv.toml", "rb"))["index-url"])')" uv==0.9.26
 COPY pyproject.toml uv.lock ./
-RUN uv export --config-file uv.toml --offline --locked --no-dev --no-emit-project \
+RUN uv export --config-file uv.toml --offline --locked --no-default-groups --no-emit-project \
         --no-header --no-annotate --output-file /tmp/requirements.txt --quiet \
     && ! grep -Eq '://| @ |^-e |^[./~]|^--' /tmp/requirements.txt \
     && uv venv --no-python-downloads .venv \

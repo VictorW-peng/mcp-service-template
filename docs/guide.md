@@ -17,8 +17,9 @@ mcp-service-template/
     tests/                  单元、装配与 MCP 协议测试
     scripts/                打包器、验收脚本
       linux/                Linux 进程与工程操作
+      macos/                macOS 会话归属校验
       windows/              Windows 原生实现
-    dev.sh / dev.ps1        Linux / Windows 统一开发入口
+    dev.sh / dev.ps1        Linux、macOS 和 Windows 开发入口
     Dockerfile、compose.yaml、.env.*、pyproject.toml、uv.lock、uv.toml
   examples/equipment/       可选设备巡检示例（默认不注册、不入包）
   docs/                     结构、迁移与开发约定
@@ -39,9 +40,9 @@ mcp-service-template/
 
 ## 安装与运行
 
-部署使用 [Docker 镜像](docker.md)，以下步骤供直接在宿主机开发时使用。
+生产部署见[源码与镜像交付](releases/README.md)，以下步骤供直接在宿主机开发时使用。
 
-Python >=3.13、uv；Linux 启停脚本需要 /proc、setsid、flock。Windows 原生操作使用 [backend/dev.ps1](../backend/dev.ps1)，说明见 [backend/scripts/windows/README.md](../backend/scripts/windows/README.md)；macOS 只保证测试与构建可用，进程管理脚本未验收。不能跨系统复制 .venv。
+Python >=3.13、uv；Linux 启停脚本需要 /proc、setsid、flock。Windows 原生操作使用 [backend/dev.ps1](../backend/dev.ps1)，说明见 [backend/scripts/windows/README.md](../backend/scripts/windows/README.md)；macOS 通过 Python 3、ps 和 Bash 管理开发进程。不能跨系统复制 .venv。
 
 在服务根目录 `backend/` 执行：
 
@@ -52,13 +53,12 @@ bash ./dev.sh start local
 bash ./dev.sh restart local
 bash ./dev.sh stop
 bash ./dev.sh verify
-bash ./dev.sh build production
 bash ./dev.sh clean
 ```
 
-`bash dev.sh start` 只复用已安装环境，不重锁、不自动安装依赖；生产进程仍由外部交付流程管理。PID 和进程日志位于 `.runtime/<项目名>.pid`、`.runtime/<项目名>.log`。
+`bash dev.sh start` 只复用已安装环境，不重锁、不自动安装依赖；Linux 生产启动须通过预检。PID 和进程日志位于 `.runtime/<项目名>.pid`、`.runtime/<项目名>.log`。
 
-入口动作与 Windows `dev.ps1` 同名：`install`、`run`、`start`、`restart`、`stop`、`status`、`logs`、`test`、`verify`、`build`、`clean`。`run` 在前台运行并按 Ctrl+C 停服，`status` 显示 PID、环境与健康地址（未运行退出 3），`logs` 跟随最近 100 行日志，`test` 把参数交给 pytest 且无需停服。`install`、`verify`、`build` 与 `clean` 要求先停服。
+入口动作与 Windows `dev.ps1` 同名：`install`、`run`、`start`、`restart`、`stop`、`status`、`logs`、`test`、`verify`、`clean`。`run` 在前台运行并按 Ctrl+C 停服，`status` 显示 PID、环境与健康地址（未运行退出 3），`logs` 跟随最近 100 行日志，`test` 把参数交给 pytest 且无需停服。`install`、`verify` 与 `clean` 要求先停服。
 
 依赖版本由 uv.lock 锁定，MCP SDK 使用官方 v1 FastMCP。只有依赖变化才执行 `bash ./dev.sh install --refresh-lock`。更换内网源只修改 uv.toml，安装离线导出锁定版本和哈希，再按指定源执行 `uv pip sync --require-hashes`。
 
@@ -98,9 +98,9 @@ bash ./dev.sh clean
 
 发布前运行 `python scripts/contract_snapshot.py`：它使用 local 设置并关闭 Nacos，把当前 `tools/list` 与 `tests/contracts/demo-tools.json` 比较；有差异时输出 unified diff 并以非零退出，只有 `--write` 才更新快照。工具元数据与 annotations 不属于 Nacos 的输入契约比较，由这份受版本控制的快照审阅。
 
-`bash dev.sh build` 默认 production，只检查解释器与锁文件后生成 `dist/<项目名>-<版本>-production.tar.gz` 和 SHA-256 文件，包内附 BUILD_ENV 与 MANIFEST.sha256。它包含应用源码、脚本和 Windows 入口，排除 tests/、scripts/windows/tests/、docs/、Python、wheelhouse、.venv、实际 dotenv 与 .runtime。
+正式构建入口为 [scripts/release.py](../backend/scripts/release.py)。详见[命令与产物](releases/README.md)。清理开发缓存时保留 dist、虚拟环境、配置和运行记录。
 
-在模板开发目录运行 `.venv/bin/python scripts/verify_derivation.py`，Windows 使用 `.venv\Scripts\python.exe scripts/verify_derivation.py` 并预备离线安装缓存。脚本在临时副本初始化、删除 demo、装入双模块，再删除一个模块。两轮均运行通用验证和官方客户端，最后构建 local、核验归档和包内校验和、解包并直连。直连显式关闭 `NACOS_ENABLED`、`NACOS_REQUIRED`。发布包携带 `template.json` 和存在时的 `application.json`，派生验收入口及夹具只随开发源码提供。
+在模板开发目录运行 `.venv/bin/python scripts/verify_derivation.py`，Windows 使用 `.venv\Scripts\python.exe scripts/verify_derivation.py` 并预备离线安装缓存。脚本在临时副本初始化、删除 demo、装入双模块，再删除一个模块。两轮均运行通用验证和官方客户端，Linux 另用真实临时业务标签构建源码包、核验归档和包内校验和、解包并直连。直连显式关闭 `NACOS_ENABLED`、`NACOS_REQUIRED`。发布包携带 `template.json` 和存在时的 `application.json`，派生验收入口及夹具只随开发源码提供。
 
 本工程在自己的目录独立构建和交付，没有仓库根统一发布层。迁移差异和客户端切换方式见 docs/structure.md。
 

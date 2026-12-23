@@ -8,6 +8,6 @@
 
 将 README、AGENTS 和 docs 索引改为目标事实。把维护仓库 standards/ 中的 python/ 与 templates/service-feature-design.md 复制到目标根 standards/，生成只列实际资料的规范索引；根文档引用 standards/，docs 下的文档引用 ../standards/。专项 MCP 规则继续在本项目维护。
 
-在独立副本的 `backend/` 目录运行 `python3.13 scripts/template.py init order-mcp 1.0.0`，再用 `python3.13 scripts/template.py check` 只读检查来源、身份、标准配置和运行记录。Windows 使用同一脚本。保留标准 `.env.local`，仅排除 `.env.*.local` 等真实覆盖。工程名应能用于文件名，例如 `order-mcp`，版本以数字开头。不要改 Python 元数据或刷新锁文件。
+在独立副本的 `backend/` 目录运行 `python3.13 scripts/template.py init order-mcp 1.0.0 --template-repository https://github.com/VictorW-peng/mcp-service-template --template-commit "$source_commit"`，再用 `python3.13 scripts/template.py check` 只读检查来源、身份、标准配置和运行记录。Windows 使用同一脚本。保留标准 `.env.local`，仅排除 `.env.*.local` 等真实覆盖。工程名应能用于文件名，例如 `order-mcp`，版本以数字开头。不要改 Python 元数据或刷新锁文件。
 
 初始化只复制和修改文件；不安装依赖、不运行测试/生成器、不构建、不启动、不连接 Nacos 或任何外部系统、不初始化数据库、不创建远程仓库或部署目录。身份修改、模块替换、注册与验收按 [派生与注册指南](onboarding.md) 执行。

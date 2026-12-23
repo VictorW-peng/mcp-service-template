@@ -4,7 +4,7 @@
 
 ## 启用方式
 
-在已经初始化的派生工程根目录（`scripts/template.py init equipment 1.0.0` 之后）执行：
+在已经初始化的派生工程根目录（按[派生指南](../../docs/onboarding.md)记录真实模板来源并初始化 equipment 1.0.0 后）执行：
 
 ```bash
 mkdir -p src/app/modules tests/equipment tests/contracts
@@ -88,14 +88,13 @@ HTTP 4xx/5xx 不凭状态码单独推断上游拒绝：只有业务协议响应 
 
 该路径使用指定的 MCP 2.3.0 客户端按 `Client(mode="auto")`、`list_tools` 和 `client.session.call_tool` 直连真实 Streamable HTTP 端点，完成 T51–T53 的协商、空文本、status/列表读取、错误 `_meta`、未知码/非法状态安全降级、凭据正反例、实际调用次数和两种超时证据。同时验证 MCP-05 T44 的确认、重放拒绝和回执。
 
-脚本会创建临时派生副本、`template.py init equipment 1.0.0` / `check`、合并示例、跑四种 local 模式的完整测试与快照检查、构建 `local` 运行包、校验 SHA-256 与 `MANIFEST.sha256`，再解包并从解包目录用官方 MCP 客户端直连调用读工具。它不会修改当前工程，也不依赖真实 Nacos、模型或企业系统。
+脚本会创建临时派生副本、初始化并检查身份、合并示例、跑四种 local 模式的完整测试与快照检查。Linux 还会在临时业务标签构建源码包、校验 SHA-256 与 `MANIFEST.sha256` 并解包。各平台均用官方 MCP 客户端直连调用读工具。它不会修改当前工程，也不依赖真实 Nacos、模型或企业系统。
 
 在已启用示例的派生工程中可分别执行：
 
 ```bash
 bash ./dev.sh verify
 .venv/bin/python scripts/contract_snapshot.py --snapshot tests/contracts/equipment-tools.json
-bash ./dev.sh build local
 ```
 
 `examples/` 不在构建白名单内；复制到派生工程 `src/app/modules/` 的示例源码会在启用后随源码入包，但 `.env.*.local`、`tests/`、`.scratch/`、`.runtime/`、`.venv/` 均不入包。

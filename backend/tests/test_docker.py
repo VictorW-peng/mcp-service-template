@@ -6,16 +6,17 @@ from unittest.mock import patch
 
 import pytest
 
-from scripts.build_artifact import release_files
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_source_archive_supports_compose_build():
-    files = release_files(ROOT)
-    assert {"Dockerfile", ".dockerignore", "compose.yaml", "compose.override.yaml"} <= files.keys()
-    assert b"build:" not in files["compose.yaml"]
-    assert b"volumes:" not in files["compose.yaml"] + files["compose.override.yaml"]
+def test_compose_build_is_local_only():
+    production = (ROOT / "deploy/compose/compose.yaml").read_text()
+    assert "build:" in (ROOT / "compose.override.yaml").read_text()
+    assert "build:" not in production and "volumes:" not in production
+    assert "pull_policy: never" in production and "restart: unless-stopped" in production
+    assert "RELEASE_IMAGE:?" in production
+    assert "python:3.13-slim@sha256:" in (ROOT / "Dockerfile").read_text()
 
 
 def test_container_runs_with_the_validated_listener_and_shutdown_budget(monkeypatch):

@@ -1,6 +1,6 @@
 # MCP 后端
 
-本目录是自包含的服务根目录。开发命令统一使用本目录的 `dev.sh`（Linux）和 `dev.ps1`（Windows）的同名动作；平台实现位于 `scripts/linux/` 与 `scripts/windows/`。Windows 使用 `.venv/`，进程记录在 `.runtime/windows/`。
+本目录是自包含的服务根目录。开发命令统一使用本目录的 `dev.sh`（Linux 和 macOS）和 `dev.ps1`（Windows）的同名动作；平台实现位于 `scripts/linux/`、`scripts/macos/` 与 `scripts/windows/`。Windows 使用 `.venv/`，进程记录在 `.runtime/windows/`。
 
 本目录是一个单进程 MCP 服务：复制后作为独立项目使用。模板不内置业务模块，只保留 `modules/demo/` 作为工具注册的示例。
 
@@ -18,9 +18,10 @@
 - 工具结果处理按 [docs/results.md](../docs/results.md)：用 `result=ToolResultPolicy(...)` 显式启用，公开模型 `extra="forbid"` 并包含 `result_meta`；列表用具名 `ListResult` 子类。`MCP_MAX_OUTPUT_BYTES`（默认 65536，硬上限 1048576）可由模块 `result_max_bytes` 与工具策略逐级收紧、不能放宽。失败只在协议 `_meta["app/tool_error"]` 带公共码与执行状态，不能拼接原始异常。未启用 `result` 的旧工具行为与 Demo 快照保持 0.2.0 不变；设备示例定义版本为 1.4。
 - [访问控制](../docs/access.md)通过 access 自动启用严格输入与结果处理。写工具须声明动态授权、操作 ID、确认选择，并在源端去重和记录执行证据。三环境默认关闭 Nacos，离线专项显式传 bash dev.sh verify --nacos 或 Windows -Nacos。
 - 依赖源只在 uv.toml 配置，默认官方 PyPI。安装离线 export 后带哈希 sync；仅实际依赖变更时运行 `bash dev.sh install --refresh-lock`。
-- 人工使用本目录的 `dev.sh` / `dev.ps1` 的 install、verify、build [local|test|production]、start|restart local、stop、status、logs、test、clean。不绕过 PID 身份核验，不直接操作常驻进程或远程部署。
+- 人工使用本目录的 `dev.sh` / `dev.ps1` 的 install、verify、run、start|restart local、stop、status、logs、test、clean。不绕过 PID 身份核验，不直接操作常驻进程或远程部署。
 - 完成前运行 `bash dev.sh verify`（Windows 使用 `.\dev.ps1 verify`）；协议变化必须用官方客户端覆盖 initialize/list/call、鉴权与错误行为。真实 Nacos 联调需要明确运行环境，单元测试使用假客户端。
-- [镜像交付](../docs/docker.md)用本目录的 Dockerfile 和 docker compose build。compose.override.yaml 仅供源码构建，部署机只用 compose.yaml 和运行配置。禁止挂载源码、在运行时安装依赖或把真实配置放入构建上下文。
-- 打包白名单位于 scripts/build_artifact.py；.scratch/、.runtime/、.venv 和真实 dotenv 禁止入包。
+- [正式交付](../docs/releases/README.md) 仅 Linux 在完整派生工程用 scripts/release.py，从干净的业务标签生成源码包或单架构镜像。生产安装、预检与运行使用 dev.sh install/check/run/start/restart production。clean 保留 dist。
+- [本地镜像](../docs/docker.md)用本目录的 Dockerfile 和 docker compose build。本地 Compose 仅用于调试。生产机只用配套编排目录的 deploy.sh 和外部配置。禁止挂载源码、在运行时安装依赖或把真实配置放入构建上下文。
+- 打包白名单位于 scripts/release_files.py；.scratch/、.runtime/、.venv 和真实 dotenv 禁止入包。
 
 跨项目通用要求见 `standards/README.md`（初始化时从维护仓库复制到项目根 `standards/`）；本项目自己的初始化、框架/业务规范和契约测试仍由本项目维护。

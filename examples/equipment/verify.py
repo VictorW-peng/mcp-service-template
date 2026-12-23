@@ -29,7 +29,7 @@ if str(SERVICE_ROOT) not in sys.path:
 if str(SERVICE_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(SERVICE_ROOT / "src"))
 
-from scripts.build_artifact import release_files  # noqa: E402
+from scripts.development_copy import copy_project, FIXTURE_SOURCE, tag_fixture  # noqa: E402
 
 EXTERNAL_TOKEN = secrets.token_hex(24)
 SECRET = secrets.token_hex(32)
@@ -72,7 +72,7 @@ def _environment(root: Path) -> dict[str, str]:
         PYTHONDONTWRITEBYTECODE="1",
         UV_OFFLINE="1",
         UV_NO_PYTHON_DOWNLOADS="1",
-        UV_CACHE_DIR=str(root / ".uv-cache"),
+        UV_CACHE_DIR=str(root / ".runtime/uv-cache"),
     )
     return env
 
@@ -95,7 +95,7 @@ def _checked_run(command: list[str], root: Path, env: dict[str, str]) -> None:
 def _run(root: Path, *args: object) -> None:
     print(">", *args, flush=True)
     env = _environment(root)
-    if any("build." in str(arg) for arg in args):
+    if any("release.py" in str(arg) for arg in args):
         env.pop("MCP_DELEGATION_SECRET")
     _checked_run([str(arg) for arg in args], root, env)
 
@@ -167,7 +167,7 @@ def _enable_example(root: Path) -> None:
         path = root / f".env.{environment}"
         text = _remove_demo_config(path.read_text(encoding="utf-8"))
         path.write_text(text + _equipment_block(environment), encoding="utf-8")
-    _run(root, sys.executable, "-I", "scripts/template.py", "init", "equipment", "1.0.0")
+    _run(root, sys.executable, "-I", "scripts/template.py", "init", "equipment", "1.0.0", *FIXTURE_SOURCE)
     for environment in ("local", "test", "production"):
         path = root / f".env.{environment}"
         text = path.read_text(encoding="utf-8")
@@ -231,7 +231,7 @@ async def probe() -> None:
             assert rejected.isError
             assert rejected.meta["app/tool_error"]["code"] == "INVALID_ARGUMENT"
             assert rejected.structuredContent is None
-    print("unpacked release probe passed", flush=True)
+    print("service probe passed", flush=True)
 
 
 if __name__ == "__main__":
@@ -240,7 +240,7 @@ if __name__ == "__main__":
 
 
 def _verify_archive(derived: Path, temp: Path) -> Path:
-    archive = derived / "dist/equipment-1.0.0-local.tar.gz"
+    archive = derived / "dist/equipment-1.0.0-source.tar.gz"
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     checksum = Path(f"{archive}.sha256").read_text(encoding="utf-8")
     assert checksum == f"{digest}  {archive.name}\n"
@@ -251,7 +251,7 @@ def _verify_archive(derived: Path, temp: Path) -> Path:
         assert all(name.startswith("equipment-1.0.0/") for name in members)
         bundle.extractall(unpacked, filter="data")
     release = unpacked / "equipment-1.0.0"
-    assert (release / "BUILD_ENV").read_text(encoding="utf-8").strip() == "local"
+    assert (release / "release.json").is_file()
     files = {
         path.relative_to(release).as_posix(): path
         for path in release.rglob("*")
@@ -567,13 +567,7 @@ def verify(external_client_python: Path | None = None) -> None:
     with TemporaryDirectory(prefix="mcp-equipment-verify-") as directory:
         temp = Path(directory).resolve()
         derived = temp / "derived"
-        derived.mkdir()
-        for name, data in release_files(SERVICE_ROOT).items():
-            path = derived / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-        shutil.copytree(SERVICE_ROOT / "tests", derived / "tests", ignore=_ignore)
-        shutil.copytree(SERVICE_ROOT / "scripts/windows/tests", derived / "scripts/windows/tests", ignore=_ignore)
+        copy_project(SERVICE_ROOT, derived)
         _enable_example(derived)
         _entry(derived, "install")
         _entry(derived, "verify")
@@ -584,14 +578,17 @@ def verify(external_client_python: Path | None = None) -> None:
             "--snapshot",
             "tests/contracts/equipment-tools.json",
         )
-        _entry(derived, "build", "local")
-        release = _verify_archive(derived, temp)
+        release = derived
+        if sys.platform == "linux":
+            tag_fixture(derived)
+            _run(derived,sys.executable,"scripts/release.py","v1.0.0","--artifact","source","--output","dist")
+            release = _verify_archive(derived, temp)
         _probe_release(release, temp)
         if external_client_python is None:
             print("External client probe skipped: pass --external-client-python explicitly.")
         else:
             _verify_external_client(external_client_python, release, temp)
-    print("Equipment derivation, tests, snapshot, build and unpacked probe passed.")
+    print("Equipment derivation, tests, snapshot and protocol probe passed.")
 
 
 def main(argv: list[str] | None = None) -> None:

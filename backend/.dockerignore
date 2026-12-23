@@ -10,6 +10,17 @@
 !.env.production
 !scripts/template.py
 !src/**/*.py
+!src/app/modules/*/resources/**/*.json
+!src/app/modules/*/resources/**/*.yaml
+!src/app/modules/*/resources/**/*.yml
+!src/app/modules/*/resources/**/*.sql
+!src/app/modules/*/resources/**/*.txt
+!src/app/modules/*/resources/**/*.md
+!src/app/modules/*/resources/**/*.html
+!src/app/modules/*/resources/**/*.jinja2
+src/**/dist/**
+src/**/docs/**
+src/**/examples/**
 src/**/tests/**
 src/**/.*
 src/**/__pycache__/**

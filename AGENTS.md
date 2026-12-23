@@ -1,6 +1,6 @@
 # MCP Service Template
 
-本仓库是单进程 MCP 服务模板。服务实现集中在 [backend/](backend/AGENTS.md)：它是自包含的服务根目录，源码、测试、配置、依赖与开发脚本都在其中。模板级文档、示例和议题位于本目录。
+本仓库是单进程 MCP 服务模板。服务实现集中在 [backend/](backend/AGENTS.md)：它是自包含的服务根目录，源码、测试、配置、依赖与开发脚本都在其中。正式交付只在 Linux 用 [release.py](backend/scripts/release.py) 从干净的派生业务标签构建，见[交付指南](docs/releases/README.md)。模板级文档、示例和议题位于本目录。
 
 ## 目录边界
 

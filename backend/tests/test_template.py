@@ -36,7 +36,12 @@ def copy(tmp_path):
     return tmp_path
 
 
-def run(root, *args, succeeds=True):
+ORIGIN = "https://example.org/team/template"
+
+
+def run(root, *args, succeeds=True, origin=True):
+    if args[0] == "init" and origin:
+        args += ("--template-repository", ORIGIN, "--template-commit", "a" * 40)
     proc = subprocess.run(
         [sys.executable, "-I", "-S", "scripts/template.py", *args],
         cwd=root,
@@ -60,7 +65,11 @@ def test_offline_init_check_and_repeat(copy):
     assert app == {
         "name": "warehouse-mcp",
         "version": "1.0.0",
-        "template": json.loads(before["template.json"]),
+        "template": {
+            **json.loads(before["template.json"]),
+            "repository": ORIGIN,
+            "commit": "a" * 40,
+        },
     }
     after = snapshot(copy)
     for name, data in before.items():
@@ -75,7 +84,7 @@ def test_offline_init_check_and_repeat(copy):
             )
         assert after[name] == data
     run(copy, "init", "another", "1.2.3", succeeds=False)
-    assert "warehouse-mcp-1.0.0-local.tar.gz" in run(copy, "check")
+    assert "warehouse-mcp 1.0.0" in run(copy, "check")
     assert snapshot(copy) == after
 
 
@@ -119,7 +128,7 @@ def test_failed_promotion_rolls_back_all_files(copy, monkeypatch):
 
     monkeypatch.setattr(Path, "replace", interrupted)
     with pytest.raises(OSError, match="interruption"):
-        initialize(copy, "stock", "1.0.0")
+        initialize(copy, "stock", "1.0.0", ORIGIN, "a" * 40)
     assert snapshot(copy) == before
 
 
@@ -136,7 +145,7 @@ def test_release_and_deployment_versions_are_independent(copy):
         .replace("VERSION=1.0.0", "VERSION=2.0.0")
     )
     env.write_text(text, encoding="utf-8")
-    assert "stock-1.0.1-local" in run(copy, "check")
+    assert "stock 1.0.1" in run(copy, "check")
     assert run(copy, "project-name").strip() == "stock"
     env.write_text(
         text.replace("NAME=delivery", "NAME=" + app["template"]["name"]), encoding="utf-8"
@@ -194,3 +203,25 @@ def test_check_detects_same_missing_field_in_every_environment(copy):
             "\n".join(s for s in lines if not s.startswith("SERVER_PORT=")), encoding="utf-8"
         )
     assert "SERVER_PORT" in run(copy, "check", succeeds=False)
+
+
+def test_requires_origin_but_legacy_projects_can_develop(copy):
+    before = snapshot(copy)
+    for extra in [
+        (),
+        ("--template-commit", "0" * 40),
+        ("--template-repository", "https://secret@example.org/a/b", "--template-commit", "a" * 40),
+    ]:
+        assert "secret" not in run(
+            copy, "init", "stock", "1.0.0", *extra, origin=False, succeeds=False
+        )
+        assert snapshot(copy) == before
+    run(copy, "init", "stock", "1.0.0")
+    path = copy / "application.json"
+    data = json.loads(path.read_text())
+    del data["template"]["commit"]
+    path.write_text(json.dumps(data))
+    run(copy, "check", succeeds=False)
+    del data["template"]["repository"]
+    path.write_text(json.dumps(data))
+    assert "legacy" in run(copy, "check")

@@ -10,8 +10,7 @@ Usage: .\dev.ps1 <action> [arguments]
   logs                            Follow .runtime/windows/service.log (Ctrl+C exits)
   test <pytest selectors>         Run selected tests without stopping
   verify [-Nacos|-All]            Run Ruff and tests (default excludes Nacos)
-  build [local|test|production]    Archive the workspace in dist/ (default: production)
-  clean                            Clean build and check outputs while stopped
+  clean                            Clean verification caches while stopped
 Configuration: .env.local (default) or .env.test. Do not commit local credentials.
 '@
     exit 0
@@ -39,12 +38,6 @@ switch -CaseSensitive ($action) {
         }
         $script:RefreshLock = $arguments.Count -eq 1
         Invoke-WindowsAction install
-    }
-    'build' {
-        $target = 'production'
-        if ($arguments.Count) { $target = [string]$arguments[0] }
-        if ($arguments.Count -gt 1 -or $target -cnotin @('local', 'test', 'production')) { Stop-InvalidArguments }
-        Invoke-WindowsAction build -Environment $target
     }
     'verify' {
         if ($arguments.Count -gt 1) { Stop-InvalidArguments }

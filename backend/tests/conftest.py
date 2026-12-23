@@ -2,6 +2,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 
+from tests.support.delivery import docker, project  # noqa: F401
+
 from tests.support.protocol import client_session, forbid_nacos, running_server
 
 

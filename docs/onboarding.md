@@ -47,11 +47,11 @@ printf '\n来源模板提交 `%s`\n' "$source_commit" >> ../README.md
 ## 2. 在独立副本初始化
 
 ```bash
-python3.13 scripts/template.py init order-mcp 1.0.0
+python3.13 scripts/template.py init order-mcp 1.0.0 --template-repository https://github.com/VictorW-peng/mcp-service-template --template-commit "$source_commit"
 python3.13 scripts/template.py check
 ```
 
-`template.json` 保存模板名和版本，`application.json` 保存新工程名、软件版本和来源模板快照。保留 README 中的完整来源提交。初始化一次写入三份标准配置的服务名、定义版本和指标前缀，保留其他配置及示例。重复执行会拒绝覆盖。检查失败时先处理冲突，原有进程须通过原工程的停止入口核验后停止。
+`template.json` 保存模板名和版本，`application.json` 保存新工程名、软件版本和来源模板快照。从实际模板检出记录完整来源提交和无凭据 HTTPS 仓库地址。使用镜像仓库或分叉模板时替换示例地址。旧工程按[迁移说明](releases/migration.md)补齐。初始化一次写入三份标准配置的服务名、定义版本和指标前缀，保留其他配置及示例。重复执行会拒绝覆盖。检查失败时先处理冲突，原有进程须通过原工程的停止入口核验后停止。
 
 | 标识 | 初始化结果 | 后续变更 |
 | --- | --- | --- |
@@ -134,12 +134,7 @@ curl -s http://127.0.0.1:18082/health/readiness
 
 这一步必须绿。后面 Nacos 出问题，才能区分是注册的问题还是业务的问题。
 
-macOS 上 `bash dev.sh start` 会拒绝执行（依赖 Linux 的 `/proc`），改用：
-
-```bash
-APP_ENV=local NACOS_ENABLED=false NACOS_REQUIRED=false PYTHONPATH=src .venv/bin/python -m uvicorn app.main:app \
-  --app-dir src --host 127.0.0.1 --port 18082
-```
+macOS 使用同一组 Bash 开发命令。正式构建与生产部署见[交付指南](releases/README.md)。
 
 Windows 用 `.\dev.ps1 start local`。
 

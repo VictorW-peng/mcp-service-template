@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from build_artifact import release_files  # noqa: E402
+from development_copy import copy_project, FIXTURE_SOURCE, tag_fixture  # noqa: E402
 
 
 def run(root, *args, probe=False):
@@ -102,7 +102,7 @@ def replace_modules(root: Path, *, dual: bool):
 
 
 def unpack(root: Path, destination: Path) -> Path:
-    archive = root / "dist/equipment-mcp-1.0.0-local.tar.gz"
+    archive = root / "dist/equipment-mcp-1.0.0-source.tar.gz"
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     assert Path(f"{archive}.sha256").read_text().strip() == f"{digest}  {archive.name}"
     with tarfile.open(archive) as bundle:
@@ -140,15 +140,16 @@ def unpack(root: Path, destination: Path) -> Path:
 
 def verify(temp: Path):
     root = temp / "derived"
-    for name, data in release_files(ROOT).items():
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-    for directory in ("tests", "scripts/windows/tests"):
-        shutil.copytree(
-            ROOT / directory, root / directory, ignore=shutil.ignore_patterns("__pycache__")
-        )
-    run(root, sys.executable, "scripts/template.py", "init", "equipment-mcp", "1.0.0")
+    copy_project(ROOT, root)
+    run(
+        root,
+        sys.executable,
+        "scripts/template.py",
+        "init",
+        "equipment-mcp",
+        "1.0.0",
+        *FIXTURE_SOURCE,
+    )
     run(root, sys.executable, "scripts/template.py", "check")
     assert (root / "uv.lock").read_bytes() == (ROOT / "uv.lock").read_bytes()
     if os.name == "nt":
@@ -165,12 +166,23 @@ def verify(temp: Path):
     for directory in (".runtime", ".scratch"):
         (root / directory).mkdir(exist_ok=True)
         (root / directory / "private.py").write_text("private-marker")
-    entry(root, "build", "local")
-    release = unpack(root, temp / "unpacked")
-    run(release, sys.executable, probe, "unpacked", probe=True)
+    if sys.platform == "linux":
+        tag_fixture(root)
+        run(
+            root,
+            sys.executable,
+            "scripts/release.py",
+            "v1.0.0",
+            "--artifact",
+            "source",
+            "--output",
+            "dist",
+        )
+        release = unpack(root, temp / "unpacked")
+        run(release, sys.executable, probe, "unpacked", probe=True)
 
 
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="mcp-derivation-") as directory:
         verify(Path(directory).resolve())
-    print("Derived service and unpacked artifact verified.")
+    print("Derived service verified.")

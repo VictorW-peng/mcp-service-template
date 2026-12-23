@@ -11,8 +11,8 @@ Usage: bash dev.sh <action> [arguments]
   logs                            Follow the service log in .runtime/ (Ctrl+C exits)
   test <pytest selectors>         Run selected tests without stopping
   verify [--nacos|--all]          Run Ruff and tests (default excludes Nacos)
-  build [local|test|production]    Archive the workspace in dist/ (default: production)
-  clean                            Clean build and check outputs while stopped
+  clean                            Clean verification caches while stopped
+Linux only: install | check | run | start | restart production
 Configuration: .env.local (default) or .env.test. Do not commit local credentials.
 HELP
   exit 0
@@ -29,7 +29,17 @@ usage_error() {
 
 action=$1
 shift
+if [ ! -d "$SERVICE_ROOT/tests" ]; then
+  case "$action" in
+    stop|status|logs) ;;
+    install|run|start|restart|check) [[ ${1:-} == production ]] || usage_error ;;
+    *) echo "Use a full development checkout for development commands." >&2; exit 2 ;;
+  esac
+fi
 case "$action" in
+  check)
+    [[ $# == 1 && $1 == production && $(uname -s) == Linux ]] || usage_error
+    production_check ;;
   run|start|restart)
     prepare_start "$@"
     if [ "$action" = run ]; then
@@ -41,7 +51,6 @@ case "$action" in
     start_service ;;
   stop)
     [ "$#" -eq 0 ] || usage_error
-    [ "$(uname -s)" = Linux ] || { echo "Lifecycle scripts require Linux." >&2; exit 1; }
     lock_runtime
     set_process_paths
     stop_service ;;
@@ -56,7 +65,7 @@ case "$action" in
     export PYTHONPATH="${SERVICE_ROOT}/src"
     exec "$VENV_PYTHON" -m pytest "$@" ;;
   install)
-    [[ $# -eq 0 || ( $# -eq 1 && "${1:-}" = --refresh-lock ) ]] || usage_error
+    [[ $# -eq 0 || ( $# -eq 1 && ( "$1" = --refresh-lock || ( "$1" = production && $(uname -s) == Linux ) ) ) ]] || usage_error
     lock_runtime
     require_stopped
     cd "$SERVICE_ROOT"
@@ -66,11 +75,6 @@ case "$action" in
     lock_runtime
     require_stopped
     verify_service "$@" ;;
-  build)
-    [[ $# -eq 0 || ( $# -eq 1 && "$1" =~ ^(local|test|production)$ ) ]] || usage_error
-    lock_runtime
-    require_stopped
-    build_service "${1:-production}" ;;
   clean)
     [ "$#" -eq 0 ] || usage_error
     lock_runtime

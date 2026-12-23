@@ -1,0 +1,16 @@
+services:
+  mcp:
+    image: ${RELEASE_IMAGE:?required}
+    platform: ${RELEASE_PLATFORM:?required}
+    pull_policy: never
+    restart: unless-stopped
+    stop_grace_period: ${MCP_STOP_GRACE_PERIOD:-60s}
+    env_file:
+      - path: ${MCP_ENV_FILE:?required}
+        required: true
+    environment:
+      APP_ENV: production
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "18082"
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${MCP_PORT:-18082}:18082"

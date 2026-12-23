@@ -62,7 +62,8 @@ while ($true) {
     $descendantId = [int](Get-Content -Encoding UTF8 -LiteralPath (Join-Path $fixture 'child.pid'))
     Check ([bool](Get-Process -Id $descendantId -ErrorAction SilentlyContinue)) 'Owned descendant missing.'
     $null = New-Item -ItemType Directory -Path (Join-Path $fixture 'dist')
-    Must-Fail { Remove-Outputs @('dist') }
+    $null = New-Item -ItemType Directory -Path (Join-Path $fixture '.pytest_cache')
+    Must-Fail { Remove-Outputs @('.pytest_cache') }
     $state.created = '1'; Write-Utf8 $StatePath ($state | ConvertTo-Json)
     Must-Fail { Stop-OwnedService }
     Check ([bool](Get-Process -Id $descendantId -ErrorAction SilentlyContinue)) 'Identity mismatch stopped a process.'
@@ -83,12 +84,15 @@ while ($true) {
     $null = New-Item -ItemType Directory -Path (Join-Path $fixture '.venv')
     $external = Join-Path $fixture 'retained'; $null = New-Item -ItemType Directory -Path $external
     Write-Utf8 (Join-Path $external 'marker') 'keep'
-    $junction = Join-Path $fixture 'dist/link'
+    $junction = Join-Path $fixture '.pytest_cache/link'
     $null = New-Item -ItemType Junction -Path $junction -Target $external
-    Must-Fail { Remove-Outputs @('dist') }
+    Must-Fail { Remove-Outputs @('.pytest_cache') }
     Check (Test-Path -LiteralPath (Join-Path $external 'marker')) 'Cleanup traversed a junction.'
     [IO.Directory]::Delete($junction)
-    Remove-Outputs @('dist')
+    . (Join-Path $source 'project.ps1')
+    Invoke-ProjectAction 'clean' ''
+    Check (Test-Path -LiteralPath (Join-Path $fixture 'dist')) 'Cleanup deleted delivery.'
+    Check (-not (Test-Path -LiteralPath (Join-Path $fixture '.pytest_cache'))) 'Cleanup retained cache.'
     Check (Test-Path -LiteralPath (Join-Path $fixture '.env.local')) 'Cleanup deleted configuration.'
     Check (Test-Path -LiteralPath (Join-Path $fixture '.venv')) 'Cleanup deleted the environment.'
     Must-Fail { Remove-Outputs @('../outside') }
@@ -116,7 +120,7 @@ while ($true) {
     if ($resolved.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase) -and
         -not (Test-Path -LiteralPath (Join-Path $fixture '.runtime/windows/service.json'))) {
         # The fixture tree was created by this test; remove any known junction before recursive cleanup.
-        $link = Join-Path $fixture 'dist/link'
+        $link = Join-Path $fixture '.pytest_cache/link'
         if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
         Remove-Item -LiteralPath $fixture -Recurse -Force
     }
