@@ -4,7 +4,7 @@
 
 ## 目录边界
 
-- `backend/` — 完整服务根目录，遵循 [backend/AGENTS.md](backend/AGENTS.md)。`backend/template.json` 是模板版本来源；在 `backend/` 内执行 `bash dev.sh` 或 `.\dev.ps1`。
+- `backend/` — 完整服务根目录，遵循 [backend/AGENTS.md](backend/AGENTS.md)。`backend/template.json` 是模板版本来源；在 `backend/` 内执行 `bash service.sh` 或 `.\service.ps1`。
 - `docs/` — 模板文档，索引见 [docs/README.md](docs/README.md)。
 - `examples/equipment/` — 可选设备巡检示例，默认不注册、不进入构建白名单。
 - `.scratch/` — 议题与规格，见 [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)。

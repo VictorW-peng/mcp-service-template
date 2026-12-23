@@ -102,11 +102,11 @@ def _run(root: Path, *args: object) -> None:
 
 def _entry(root: Path, action: str, *args: str) -> None:
     if os.name == "nt":
-        _run(root, "powershell.exe", "-NoProfile", "-File", "dev.ps1", action, *args)
+        _run(root, "powershell.exe", "-NoProfile", "-File", "service.ps1", action, *args)
     elif action == "install":
         (root / ".venv").symlink_to(SERVICE_ROOT / ".venv", target_is_directory=True)
     else:
-        _run(root, "bash", "./dev.sh", action, *args)
+        _run(root, "bash", "./service.sh", action, *args)
 
 
 def _equipment_block(environment: str) -> str:

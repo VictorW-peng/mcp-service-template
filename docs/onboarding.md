@@ -124,9 +124,9 @@ ORDER_MAX_ITEMS=50
 ## 5. 本地跑通（不连 Nacos）
 
 ```bash
-bash ./dev.sh install
-bash ./dev.sh verify
-NACOS_ENABLED=false NACOS_REQUIRED=false bash ./dev.sh start local
+bash ./service.sh install
+bash ./service.sh verify
+NACOS_ENABLED=false NACOS_REQUIRED=false bash ./service.sh start local
 curl -s http://127.0.0.1:18082/health/readiness
 ```
 
@@ -136,7 +136,7 @@ curl -s http://127.0.0.1:18082/health/readiness
 
 macOS 使用同一组 Bash 开发命令。正式构建与生产部署见[交付指南](releases/README.md)。
 
-Windows 用 `.\dev.ps1 start local`。
+Windows 用 `.\service.ps1 start local`。
 
 ---
 
@@ -200,7 +200,7 @@ MCP_ALLOWED_HOSTS='["127.0.0.1:*","localhost:*","10.0.0.20:*"]'
 ## 8. 启动并确认注册成功
 
 ```bash
-APP_ENV=test bash ./dev.sh start test
+APP_ENV=test bash ./service.sh start test
 ```
 
 三处证据，缺一不可：
@@ -270,6 +270,6 @@ HTTP、异步 SDK、同步 SDK 和受控查询分别使用 `HttpClient`、`CallR
 
 ```text
 记录提交并复制 → init 和 check → 替换模块、专测和配置 → 提升定义版本
-     → bash dev.sh verify 绿 → 配 .env.test.local → 升版本 → bash dev.sh start test
+     → bash service.sh verify 绿 → 配 .env.test.local → 升版本 → bash service.sh start test
      → readiness 里 nacos=ready → verify_nacos.py 退出码 0
 ```

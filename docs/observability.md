@@ -94,10 +94,10 @@ sum by (reason) (increase(example_audit_write_failures_total[5m]))
 
 ## 验证
 
-开发副本使用以下入口，均不接入真实注册中心。Windows 使用 `.\dev.ps1 verify`，独立脚本使用 `.venv` 下的 `Scripts/python.exe`。
+开发副本使用以下入口，均不接入真实注册中心。Windows 使用 `.\service.ps1 verify`，独立脚本使用 `.venv` 下的 `Scripts/python.exe`。
 
 ~~~bash
-bash ./dev.sh verify
+bash ./service.sh verify
 .venv/bin/python scripts/verify_observability.py
 .venv/bin/python scripts/verify_observability.py --stress 300 --baseline /path/to/trusted/mcp05
 ~~~

@@ -1,5 +1,0 @@
-services:
-  mcp:
-    build:
-      context: .
-      target: runtime

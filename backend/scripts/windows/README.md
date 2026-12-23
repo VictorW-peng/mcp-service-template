@@ -1,23 +1,23 @@
 # Windows 原生开发脚本
 
-Windows 使用服务根目录的 [dev.ps1](../../dev.ps1)，开发动作与 Linux 的 [dev.sh](../../dev.sh) 一致。在本程序目录使用 Windows PowerShell 5.1 或 PowerShell 7 执行；平台实现位于本目录，不依赖仓库上级目录。工具链按本项目原有基线准备，脚本不安装全局工具、不修改全局源或执行策略。
+Windows 使用服务根目录的 [service.ps1](../../service.ps1)，开发动作与 Linux 的 [service.sh](../../service.sh) 一致。在本程序目录使用 Windows PowerShell 5.1 或 PowerShell 7 执行；平台实现位于本目录，不依赖仓库上级目录。工具链按本项目原有基线准备，脚本不安装全局工具、不修改全局源或执行策略。
 
 ```powershell
-.\dev.ps1
-.\dev.ps1 install
-.\dev.ps1 verify
-.\dev.ps1 start local
-.\dev.ps1 status
-.\dev.ps1 logs
-.\dev.ps1 restart local
-.\dev.ps1 stop
-.\dev.ps1 test -q tests/test_demo.py
-.\dev.ps1 clean
+.\service.ps1
+.\service.ps1 install
+.\service.ps1 verify
+.\service.ps1 start local
+.\service.ps1 status
+.\service.ps1 logs
+.\service.ps1 restart local
+.\service.ps1 stop
+.\service.ps1 test -q tests/test_demo.py
+.\service.ps1 clean
 ```
 
-离线 Nacos 专项用 `.\dev.ps1 verify -Nacos`，含专项全量用 `.\dev.ps1 verify -All`。`install` 加 `--refresh-lock` 时更新依赖锁；`run` 在前台运行服务，按 Ctrl+C 停服。
+离线 Nacos 专项用 `.\service.ps1 verify -Nacos`，含专项全量用 `.\service.ps1 verify -All`。`install` 加 `--refresh-lock` 时更新依赖锁；`run` 在前台运行服务，按 Ctrl+C 停服。
 
-本机策略阻止脚本时，可对单次调用使用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dev.ps1 install`；企业策略优先，不修改机器或用户策略。
+本机策略阻止脚本时，可对单次调用使用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service.ps1 install`；企业策略优先，不修改机器或用户策略。
 
 Windows 状态与日志位于 `.runtime/windows/`。停服等待窗口读取启动时解析的 `MCP_SHUTDOWN_TIMEOUT_SECONDS` 并写入同一启动记录，同时传给受管 worker 的 Job Object 等待逻辑；内层保留 ASGI 收尾与业务关闭预算，外层再覆盖终止和轮询时间。启停支持 local、test；切换环境先 restart，生产部署使用 Linux。进程创建时先暂停、归属专属 Windows Job Object 后恢复，停止前核对创建时间、路径与随机标记；先尝试 CTRL_BREAK，超时仅清理该 Job Object 内的进程树。身份异常时保留记录和日志，拒绝猜测归属，不按进程名或端口终止程序。
 

@@ -20,10 +20,10 @@ function Get-PythonDigest {
 
 function Assert-PythonReady {
     Get-PythonEnvironment
-    if (-not (Test-Path -LiteralPath $script:Python)) { throw 'Run .\dev.ps1 install first in this Windows environment.' }
+    if (-not (Test-Path -LiteralPath $script:Python)) { throw 'Run .\service.ps1 install first in this Windows environment.' }
     $stamp = Join-Path $script:Venv '.windows-dependencies.sha256'
     if (-not (Test-Path -LiteralPath $stamp) -or (Get-Content -Encoding UTF8 -LiteralPath $stamp -Raw).Trim() -ne (Get-PythonDigest)) {
-        throw 'Dependency metadata changed or receipt is missing; run .\dev.ps1 install.'
+        throw 'Dependency metadata changed or receipt is missing; run .\service.ps1 install.'
     }
     Invoke-Tool $script:Python @('-c', 'import sys; assert sys.platform == "win32" and sys.version_info[:2] == (3,13)')
 }

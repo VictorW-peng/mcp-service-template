@@ -3,7 +3,7 @@ set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
   cat <<'HELP'
-Usage: bash dev.sh <action> [arguments]
+Usage: bash service.sh <action> [arguments]
   install [--refresh-lock]         Install locked dependencies in .venv
   run [local|test]                Run in foreground (Ctrl+C stops the service)
   start | restart [local|test]    Start or restart in background
@@ -23,7 +23,7 @@ source "$SERVICE_ROOT/scripts/linux/service.sh"
 source "$SERVICE_ROOT/scripts/linux/project.sh"
 
 usage_error() {
-  echo "Invalid arguments. Run bash dev.sh for help." >&2
+  echo "Invalid arguments. Run bash service.sh for help." >&2
   exit 2
 }
 

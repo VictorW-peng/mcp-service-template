@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 if (!$args.Count) {
     @'
-Usage: .\dev.ps1 <action> [arguments]
+Usage: .\service.ps1 <action> [arguments]
   install [--refresh-lock]         Install locked dependencies in .venv
   run [local|test]                Run in foreground (Ctrl+C stops the service)
   start | restart [local|test]    Start or restart in background
@@ -21,7 +21,7 @@ $arguments = @($args | Select-Object -Skip 1)
 . (Join-Path $PSScriptRoot 'scripts/windows/project.ps1')
 
 function Stop-InvalidArguments {
-    [Console]::Error.WriteLine('Invalid arguments. Run .\dev.ps1 for help.')
+    [Console]::Error.WriteLine('Invalid arguments. Run .\service.ps1 for help.')
     exit 2
 }
 
@@ -29,7 +29,7 @@ switch -CaseSensitive ($action) {
     'test' {
         if (!$arguments.Count) { Stop-InvalidArguments }
         Get-PythonEnvironment
-        if (-not (Test-Path -LiteralPath $script:Python)) { throw 'Run .\dev.ps1 install first.' }
+        if (-not (Test-Path -LiteralPath $script:Python)) { throw 'Run .\service.ps1 install first.' }
         exit (Invoke-Tool $script:Python (@('-E', '-X', 'utf8', '-m', 'pytest') + $arguments) -ExitCode)
     }
     'install' {

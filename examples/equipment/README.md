@@ -93,7 +93,7 @@ HTTP 4xx/5xx 不凭状态码单独推断上游拒绝：只有业务协议响应 
 在已启用示例的派生工程中可分别执行：
 
 ```bash
-bash ./dev.sh verify
+bash ./service.sh verify
 .venv/bin/python scripts/contract_snapshot.py --snapshot tests/contracts/equipment-tools.json
 ```
 

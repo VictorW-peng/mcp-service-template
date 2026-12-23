@@ -4,7 +4,7 @@
 
 ## 确定输入
 
-在 Linux 服务根（通常为 `backend/`）准备 Python 3.13、Git 和 uv。镜像另需 Docker Buildx、对应架构的构建节点或仿真、基础镜像和依赖源访问权限。先在业务仓提交改动，运行 `bash dev.sh verify`，选择验证通过的提交打标签。验证与打标签由交付人员负责。
+在 Linux 服务根（通常为 `backend/`）准备 Python 3.13、Git 和 uv。镜像另需 Docker Buildx、对应架构的构建节点或仿真、基础镜像和依赖源访问权限。先在业务仓提交改动，运行 `bash service.sh verify`，选择验证通过的提交打标签。验证与打标签由交付人员负责。
 
 - 接受轻量或附注标签 `v1.0.0`、`mcp/v1.0.0`。HEAD 必须指向该提交，整个业务仓（含服务目录外）没有暂存、未暂存或未忽略的未跟踪改动。独立仓和嵌入目录均从该提交读取服务树。
 - 版本必须逐字匹配 application.json 的 version。项目名使用不含点号的小写仓库路径段，如 equipment-mcp。服务定义版本 `APP_SERVICE_VERSION` 仅随工具契约演进，模板版本来自 template.json。
@@ -45,13 +45,13 @@ tar -xzf equipment-mcp-1.0.0-source.tar.gz
 cd equipment-mcp-1.0.0
 sha256sum -c MANIFEST.sha256
 # 注入进程环境，或在当前目录准备 .env.production.local
-bash dev.sh install production
-bash dev.sh check production
-bash dev.sh start production
-bash dev.sh status
+bash service.sh install production
+bash service.sh check production
+bash service.sh start production
+bash service.sh status
 ```
 
-业务源码目录也能直接执行上述 dev.sh 命令。生产安装只同步运行依赖，禁止刷新锁。前台用 `bash dev.sh run production`。后台用 `logs`、`restart production`、`stop`。重启预检失败时旧进程继续服务。不要手工清除运行记录或按端口杀进程。切换目录时先在新目录安装和检查，再回旧目录停止实例，最后到新目录启动。
+业务源码目录也能直接执行上述 service.sh 命令。生产安装只同步运行依赖，禁止刷新锁。前台用 `bash service.sh run production`。后台用 `logs`、`restart production`、`stop`。重启预检失败时旧进程继续服务。不要手工清除运行记录或按端口杀进程。切换目录时先在新目录安装和检查，再回旧目录停止实例，最后到新目录启动。
 
 可选 systemd 管理。替换 `deploy/source/mcp.service.in` 的 @NAME@、@USER@、@ROOT@、@ENV_FILE@，依次填写应用名、非特权用户、绝对版本路径、外部配置绝对路径。安装为 /etc/systemd/system/equipment-mcp.service，执行 `systemctl daemon-reload`、`systemctl enable --now equipment-mcp`。用 journalctl 查看日志。同一实例只由一种方式托管。
 
@@ -83,4 +83,4 @@ docker compose -p equipment-mcp --env-file release.env -f "$PWD/compose.yaml" ps
 
 ## 独立验收
 
-默认 verify 无需 Docker、真实仓库和注册中心。全量含模拟 Nacos 用 `bash dev.sh verify --all`。在模板开发环境运行 `bash dev.sh test tests/lifecycle_smoke.py` 检查本机启停。具备双平台运行能力的 Linux 构建机用 `bash dev.sh test tests/docker_smoke.py` 检查本地和双架构镜像。另在测试仓库与隔离现场按上述流程分别验证在线、断网、错版拒绝、配置重建、退出恢复和两版本回滚，记录业务提交、镜像 ID、容器 ID、就绪与调用结果。
+默认 verify 无需 Docker、真实仓库和注册中心。全量含模拟 Nacos 用 `bash service.sh verify --all`。在模板开发环境运行 `bash service.sh test tests/lifecycle_smoke.py` 检查本机启停。具备双平台运行能力的 Linux 构建机用 `bash service.sh test tests/docker_smoke.py` 检查本地和双架构镜像。另在测试仓库与隔离现场按上述流程分别验证在线、断网、错版拒绝、配置重建、退出恢复和两版本回滚，记录业务提交、镜像 ID、容器 ID、就绪与调用结果。

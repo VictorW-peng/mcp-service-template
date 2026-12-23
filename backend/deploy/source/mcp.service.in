@@ -6,8 +6,8 @@ After=network-online.target
 User=@USER@
 WorkingDirectory=@ROOT@
 EnvironmentFile=@ENV_FILE@
-ExecStartPre=/bin/bash dev.sh check production
-ExecStart=/bin/bash dev.sh run production
+ExecStartPre=/bin/bash service.sh check production
+ExecStart=/bin/bash service.sh run production
 Restart=on-failure
 TimeoutStopSec=60
 

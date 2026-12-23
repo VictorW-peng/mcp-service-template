@@ -160,7 +160,7 @@ async def alarms(workshop_id: str) -> AlarmResult:
 ## 验证入口
 
 ```bash
-bash ./dev.sh verify
+bash ./service.sh verify
 .venv/bin/python scripts/contract_snapshot.py                 # 默认 demo 0.2.0 快照不变
 .venv/bin/python scripts/verify_derivation.py
 backend/.venv/bin/python examples/equipment/verify.py                 # 设备 1.4 派生验收

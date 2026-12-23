@@ -4,7 +4,7 @@
 
 先读 [项目规则](../AGENTS.md) 与 [开发边界](structure.md)，提供项目名称和完整目标目录。确认需要保留的工具、协议路径、入口认证、Host/Origin、外部依赖；已有决定直接复用，未决项保持待定。
 
-按[复制命令](onboarding.md#1-复制工程)复制本套源码，`backend/` 是服务根目录（template.json、src/、tests/、scripts/、三份标准配置、`dev.sh` / `dev.ps1`、pyproject.toml、uv.lock、uv.toml 都在其中），根目录保留 docs/、examples/、AGENTS.md、CONTEXT.md 和 README.md；记录完整来源提交。不复制 .git、.scratch/、依赖、虚拟环境、产物、缓存、运行数据，以及 .env.<env>.local 这类本机覆盖文件。
+按[复制命令](onboarding.md#1-复制工程)复制本套源码，`backend/` 是服务根目录（template.json、src/、tests/、scripts/、三份标准配置、`service.sh` / `service.ps1`、pyproject.toml、uv.lock、uv.toml 都在其中），根目录保留 docs/、examples/、AGENTS.md、CONTEXT.md 和 README.md；记录完整来源提交。不复制 .git、.scratch/、依赖、虚拟环境、产物、缓存、运行数据，以及 .env.<env>.local 这类本机覆盖文件。
 
 将 README、AGENTS 和 docs 索引改为目标事实。把维护仓库 standards/ 中的 python/ 与 templates/service-feature-design.md 复制到目标根 standards/，生成只列实际资料的规范索引；根文档引用 standards/，docs 下的文档引用 ../standards/。专项 MCP 规则继续在本项目维护。
 

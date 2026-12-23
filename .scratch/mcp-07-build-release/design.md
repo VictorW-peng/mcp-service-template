@@ -10,22 +10,22 @@
 
 | 基线事实 | 设计处理 |
 |---|---|
-| [开发约定](../../backend/AGENTS.md)和两端命令仍提供工作区 build。[归档脚本](../../backend/scripts/build_artifact.py)按环境命名，含 Docker、Windows 与开发脚本。 | Q27 保留 `dev.sh`、`dev.ps1` 名称，Q34 只移除旧 build。新源码包只交付 Linux 运行内容。改代码时同步修订旧约定。 |
+| [开发约定](../../backend/AGENTS.md)和两端命令仍提供工作区 build。[归档脚本](../../backend/scripts/build_artifact.py)按环境命名，含 Docker、Windows 与开发脚本。 | Q27 修订后入口统一更名为 `service.sh`、`service.ps1`，Q34 移除旧 build。新源码包只交付 Linux 运行内容。改代码时同步修订旧约定。 |
 | [身份校验](../../backend/src/app/core/identity.py)严格匹配字段，当前直接比较模板对象。[派生指南](../../docs/onboarding.md)把完整来源提交记在 README。 | 兼容旧清单，新增结构按名称、版本比较模板快照，另校验来源。严禁用当前业务提交代替历史模板提交。 |
 | [Linux 管理脚本](../../backend/scripts/linux/service.sh)取进程名依赖 `scripts/template.py project-name`，启动和状态只接受 local/test。脚本还依赖 `/proc`、setsid、GNU stat 和 mapfile。 | 源码包必须带上身份查询及完整运行依赖。增加 production 的启动和状态分支。macOS 单独适配进程归属、锁及日志读取，不能只删除系统判断。 |
 | [Linux](../../backend/scripts/linux/project.sh)与 [Windows](../../backend/scripts/windows/project.ps1) 的 clean 都清除 dist。仅推送时这里会存放正式编排。 | 建议两端 clean 都保留 dist，只清开发缓存，更新清理保护用例。正式目录由交付人员明确管理。 |
 | [现有镜像](../../backend/Dockerfile)构建时挂载上下文运行身份检查。[本地白名单](../../backend/.dockerignore)只允许 Python 业务文件。 | 继续使用 runtime 目标及校验脚本。构建前裁剪上下文，允许明确资源目录。用产物对比发现本地过滤与正式规则漂移。 |
-| [原 Compose](../../backend/compose.yaml)允许本地默认镜像。生产需要固定版本。 | 原文件和 override 仅供本地使用。正式编排从同标签另取，强制镜像引用，不合并本地 override。 |
+| [原 Compose](../../backend/compose.yaml)允许本地默认镜像。生产需要固定版本。 | 本地构建和运行合并到服务根的 compose.yaml。正式编排从同标签另取，强制镜像引用。 |
 
-遵循[领域词表](../../CONTEXT.md)和 ADR [0001](../../docs/adr/0001-nacos-python-sdk-over-wrapper.md)、[0002](../../docs/adr/0002-current-project-as-mcp-base.md)、[0003](../../docs/adr/0003-degrade-when-registration-fails.md)、[0004](../../docs/adr/0004-template-ships-no-business-modules.md)。沿用单进程、官方 SDK、既有注册降级和只带 Demo 的模板。预检只检查本地条件，注册和就绪仍由应用管理。未发现需要推翻 ADR 的分歧。Agent 的源码入口更名、私有环境文件布局、工作区卷和自定义依赖源不移植。
+遵循[领域词表](../../CONTEXT.md)和 ADR [0001](../../docs/adr/0001-nacos-python-sdk-over-wrapper.md)、[0002](../../docs/adr/0002-current-project-as-mcp-base.md)、[0003](../../docs/adr/0003-degrade-when-registration-fails.md)、[0004](../../docs/adr/0004-template-ships-no-business-modules.md)。沿用单进程、官方 SDK、既有注册降级和只带 Demo 的模板。预检只检查本地条件，注册和就绪仍由应用管理。未发现需要推翻 ADR 的分歧。Agent 的私有环境文件布局、工作区卷和自定义依赖源不移植。
 
 ### 目标目录与依赖方向
 
 ```text
 backend/
-  dev.sh, dev.ps1                          保留名称
+  service.sh, service.ps1                  统一入口
   Dockerfile, .dockerignore                本地与正式共用
-  compose.yaml, compose.override.yaml       本地运行与构建
+  compose.yaml                             本地运行与构建
   scripts/
     template.py                            初始化、身份检查、进程名
     release.py                             正式构建入口
@@ -45,7 +45,7 @@ backend/
 ```
 
 - `release.py → release_files.py → core.identity / core.environment`。构建进程只依赖标准库、Git 与相应外部命令。源码模式不探测 Docker，镜像模式可在构建阶段完成锁校验。构建模块不得导入业务运行入口。
-- `dev.sh → 平台脚本 → 应用预检或 app.main`。`deploy.sh → Docker Compose → 镜像内相同预检或 app.main`。应用层不反向依赖打包脚本。生产部署目录不依赖 Git、宿主 Python、uv 或源码。
+- `service.sh → 平台脚本 → 应用预检或 app.main`。`deploy.sh → Docker Compose → 镜像内相同预检或 app.main`。应用层不反向依赖打包脚本。生产部署目录不依赖 Git、宿主 Python、uv 或源码。
 - `core.preflight → core.config / core.application`。依赖的模块注册和配置校验与真实启动共用，业务模块不感知构建架构、Compose 或交付格式。
 - 不新增第二套应用入口、子进程管理框架或模块级锁文件。保留 `app.extensions`、`BusinessApp`、资源生命周期及工具契约。
 
@@ -60,7 +60,7 @@ backend/
 | 正式构建 | `release.py TAG --artifact source\|image …` | 固定提交，组织输入，检查冲突，调用归档或镜像操作，生成交付目录，汇报结果。 |
 | 预检 | `APP_ENV=production .venv/bin/python -m app.core.preflight`，源码设置 `PYTHONPATH=src` | 读取实际设置和应用装配，输出脱敏结论，成功 0，配置错误非零，不启动 lifespan。 |
 | 部署 | `bash deploy.sh prepare (--pull \| --load FILE)`、`check`、`activate` | 解析清单、核对镜像、运行一次性检查、控制切换。失败报告阶段、可处理原因和后续动作。 |
-| 开发与源码运行 | `bash dev.sh ACTION …`、`.\dev.ps1 ACTION …` | 平台命令解析、互斥、进程归属、依赖安装和服务生命周期。 |
+| 开发与源码运行 | `bash service.sh ACTION …`、`.\service.ps1 ACTION …` | 平台命令解析、互斥、进程归属、依赖安装和服务生命周期。 |
 
 主要测试接缝（Seam）是用户执行的命令与可观察结果。Git 使用临时真实仓库。Docker 命令接缝有真实 CLI 和测试替身两种适配器（Adapter），后者从临时 PATH 注入并记录输入、模拟镜像存储和仓库返回。复用现有官方客户端与假 Nacos 客户端。无需为每条 shell 命令创建一层 Python 转发接口。
 
@@ -149,7 +149,7 @@ ARM64 同理替换文件名中的 amd64 并使用独立的 arm64 仓库路径。
 |---|---|
 | 共同输入 | `template.json`、`application.json`、`pyproject.toml`、`uv.lock`、`uv.toml`、三份标准配置、`src/` 中的运行 Python 文件和指定资源。正式模式必须含 `src/app/main.py`。 |
 | 业务资源 | 建议只在 `src/app/modules/<模块>/resources/` 及其子目录放行 .json、.yaml、.yml、.sql、.txt、.md、.html、.jinja2。不得仅凭后缀放行整个 src。 |
-| 源码包追加 | `.python-version`、`dev.sh`、`scripts/linux/project.sh`、`scripts/linux/service.sh`、`scripts/template.py` 及其运行所需辅助文件、`deploy/source/mcp.service.in`。另生成 release.json 与 MANIFEST.sha256。 |
+| 源码包追加 | `.python-version`、`service.sh`、`scripts/linux/project.sh`、`scripts/linux/service.sh`、`scripts/template.py` 及其运行所需辅助文件、`deploy/source/mcp.service.in`。另生成 release.json 与 MANIFEST.sha256。 |
 | 镜像上下文追加 | Dockerfile、.dockerignore、scripts/template.py 及其离线校验依赖。运行层只带 .venv、应用、运行必需清单、pyproject 和三份标准配置。 |
 | 编排输入 | 只从同一标签读取 `deploy/compose/compose.yaml` 和 `deploy/compose/deploy.sh`，去掉目录前缀并追加生成的 release.env。 |
 
@@ -209,9 +209,9 @@ bash deploy.sh activate
 
 | 环境 | 入口与支持动作 |
 |---|---|
-| 完整开发工程 | Bash 用 `bash dev.sh`，Windows 用 `.\dev.ps1`。保留 install、按需 --refresh-lock、run/start/restart local 或 test、stop、status、logs、test、verify、clean。空参数显示帮助。移除 build 分派和帮助。 |
-| Linux 业务源码或正式源码包 | `bash dev.sh install production`、`check production`、`run production` 或 `start production`、`restart production` 以及 status、logs、stop。正式包只保证运行命令，缺少测试时明确提示需完整开发工程。 |
-| 可选系统托管 | `deploy/source/mcp.service.in` 指定非特权账号、绝对版本目录、外部配置、启动前 check 与前台 `bash dev.sh run production`。由 systemd 管理日志、开机启动及故障恢复。 |
+| 完整开发工程 | Bash 用 `bash service.sh`，Windows 用 `.\service.ps1`。保留 install、按需 --refresh-lock、run/start/restart local 或 test、stop、status、logs、test、verify、clean。空参数显示帮助。移除 build 分派和帮助。 |
+| Linux 业务源码或正式源码包 | `bash service.sh install production`、`check production`、`run production` 或 `start production`、`restart production` 以及 status、logs、stop。正式包只保证运行命令，缺少测试时明确提示需完整开发工程。 |
+| 可选系统托管 | `deploy/source/mcp.service.in` 指定非特权账号、绝对版本目录、外部配置、启动前 check 与前台 `bash service.sh run production`。由 systemd 管理日志、开机启动及故障恢复。 |
 
 - Linux 现场校验源码归档及解压后的清单，在独立目录准备 Python 3.13、uv 与脚本工具。`install production` 在停服保护下创建独立 .venv，只安装锁定的运行依赖。禁止 production 与 --refresh-lock 组合。保留开发模式的全组安装。解压包不需要 Git、Docker 或测试依赖。
 - 读取标准生产配置及可选私有覆盖，进程注入优先。生产 run/start/restart 自动预检。restart 在同一控制锁内先核验进程、配置和监听参数，再停止旧进程。预检失败不得发送停止信号。保留重复启动判断、关闭预算、PID 与进程组归属校验。status 必须识别 production、未就绪及无实例。systemd 托管时不得另起后台实例。
@@ -243,7 +243,7 @@ bash deploy.sh activate
 
 ### 可观察行为
 
-以下均为待验收项。通过时记录命令、环境、提交、预期和实际结果。没有真实环境则保留未勾选和原因。模板仓日常验证用 `bash dev.sh verify` 或 `.\dev.ps1 verify`，不要求 Docker 或真实 Nacos。预检、身份、Git 仓及 CLI 负例优先自动化。正式构建正例在 Linux 执行。
+以下均为待验收项。通过时记录命令、环境、提交、预期和实际结果。没有真实环境则保留未勾选和原因。模板仓日常验证用 `bash service.sh verify` 或 `.\service.ps1 verify`，不要求 Docker 或真实 Nacos。预检、身份、Git 仓及 CLI 负例优先自动化。正式构建正例在 Linux 执行。
 
 **身份与输入** — 扩展 `tests/test_template.py`，新增 `tests/test_release.py`，使用临时独立仓及内嵌目录。
 
@@ -300,3 +300,4 @@ bash deploy.sh activate
 | 日期 | 改动 | 原因 |
 |---|---|---|
 | 2026-12-23 | 初稿，覆盖 Q1–Q53，补充现状依赖、迁移顺序及验收映射 | 统一源码和镜像交付，保留 MCP 运行约定 |
+| 2026-12-23 | 修订 Q27，将原 dev 入口统一改为 service，本地 Compose 合为单文件 | 对齐 Agent 命令，生产编排已独立。见[迁移说明](../../docs/releases/migration.md) |

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Linux process management for dev.sh.
-SERVICE_ROOT="${SERVICE_ROOT:?dev.sh must set SERVICE_ROOT before sourcing service.sh}"
+# Process management for the top-level service.sh entry point.
+SERVICE_ROOT="${SERVICE_ROOT:?The entry point must set SERVICE_ROOT before sourcing scripts/linux/service.sh}"
 RUNTIME_DIR="${SERVICE_ROOT}/.runtime"
 UV_CONFIG="${SERVICE_ROOT}/uv.toml"
 VENV_PYTHON="${SERVICE_ROOT}/.venv/bin/python"
@@ -10,7 +10,7 @@ SYSTEM=$(uname -s)
 DARWIN_SESSION="$SERVICE_ROOT/scripts/macos/session.py"
 
 require_python() {
-  test -x "${VENV_PYTHON}" || { echo "Run bash dev.sh install first." >&2; return 1; }
+  test -x "${VENV_PYTHON}" || { echo "Run bash service.sh install first." >&2; return 1; }
 }
 
 # Use the build identity even when a deployment overrides the Nacos service name.
@@ -131,7 +131,7 @@ show_status() {
   fi
   set_process_paths
   pid="$(<"$PID_FILE")"
-  process_alive "$pid" || { echo "Stale process record. Run bash dev.sh stop." >&2; exit 1; }
+  process_alive "$pid" || { echo "Stale process record. Run bash service.sh stop." >&2; exit 1; }
   managed_process "$pid" || { echo "PID identity mismatch." >&2; exit 1; }
   report_readiness "$pid"
 }
@@ -177,7 +177,7 @@ prepare_start() {
   APP_ENV=local
   if [[ "${1:-}" = local || "${1:-}" = test || ( "$SYSTEM" = Linux && "${1:-}" = production ) ]]; then APP_ENV="$1"; shift; fi
   if [ "$#" -ne 0 ]; then
-    echo "Usage: bash dev.sh $action [local|test|production on Linux]" >&2; exit 2
+    echo "Usage: bash service.sh $action [local|test|production on Linux]" >&2; exit 2
   fi
   lock_runtime
   if [ "$action" = run ]; then
@@ -214,7 +214,7 @@ start_service() {
   local pid offset
   if [ -f "${PID_FILE}" ]; then
     pid="$(<"${PID_FILE}")"
-    managed_process "${pid}" || { echo "PID identity mismatch or stale record. Run bash dev.sh stop." >&2; exit 1; }
+    managed_process "${pid}" || { echo "PID identity mismatch or stale record. Run bash service.sh stop." >&2; exit 1; }
     process_settings "$pid" | grep -Fx "APP_ENV=${APP_ENV}" >/dev/null ||
       { echo "Use restart to switch environment." >&2; exit 1; }
     process_settings "$pid" | grep -Fx "MCP_TEMPLATE_MANAGED_LISTENER=${LISTENER_MARK}" >/dev/null ||
@@ -255,11 +255,11 @@ wait_for_start() {
       cat
       echo "MCP service ready: PID ${pid}, ${APP_ENV}, ${READY_URL}"
       echo "Log: ${PROCESS_LOG_FILE}"
-      echo "Running in background. Follow with bash dev.sh logs. Stop with bash dev.sh stop"
+      echo "Running in background. Follow with bash service.sh logs. Stop with bash service.sh stop"
       return 0
     fi
   done
   cat
-  echo "Startup failed. Inspect ${PROCESS_LOG_FILE} and run bash dev.sh stop." >&2
+  echo "Startup failed. Inspect ${PROCESS_LOG_FILE} and run bash service.sh stop." >&2
   exit 1
 }

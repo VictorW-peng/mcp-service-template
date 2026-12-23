@@ -1,5 +1,8 @@
 services:
   mcp:
+    build:
+      context: .
+      target: runtime
     image: ${MCP_IMAGE:-mcp-service-template:local}
     env_file:
       - path: .env.${APP_ENV:-production}.local

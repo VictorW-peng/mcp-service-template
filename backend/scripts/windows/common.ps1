@@ -145,7 +145,7 @@ function Assert-NoConflictingRecord {
 }
 
 function Assert-Stopped {
-    if (Test-Path -LiteralPath $script:StatePath) { throw 'Windows process record exists; run .\dev.ps1 stop first.' }
+    if (Test-Path -LiteralPath $script:StatePath) { throw 'Windows process record exists; run .\service.ps1 stop first.' }
     Assert-NoConflictingRecord
 }
 
@@ -232,10 +232,10 @@ function Show-ServiceStatus {
     Assert-NoConflictingRecord
     $state = Read-State
     if (-not $state) { Write-Output 'Windows service is not running.'; exit 3 }
-    if (-not (Get-OwnedProcess $state)) { throw 'Stale process record. Run .\dev.ps1 stop.' }
+    if (-not (Get-OwnedProcess $state)) { throw 'Stale process record. Run .\service.ps1 stop.' }
     if (-not $state.PSObject.Properties['listener'] -or
         $state.listener -cnotmatch '^\S+ (http://[^\s/?#@]+:[0-9]+(?:/[A-Za-z0-9_-]+)+)$') {
-        throw 'Invalid listener record. Use .\dev.ps1 restart.'
+        throw 'Invalid listener record. Use .\service.ps1 restart.'
     }
     $healthUrl = $Matches[1]
     if (Test-ServiceReady $healthUrl) { Show-ServiceReadiness $state $healthUrl -Ready }
@@ -269,7 +269,7 @@ function Start-OwnedService([string]$File, [string[]]$Arguments, [string]$Listen
             Show-ServiceReadiness $state $url
             return
         }
-        throw 'Stale process record exists; run .\dev.ps1 stop first.'
+        throw 'Stale process record exists; run .\service.ps1 stop first.'
     }
     Assert-Stopped
     if ($Port -lt 1 -or $Port -gt 65535) { throw 'Invalid listening port.' }
@@ -296,12 +296,12 @@ function Start-OwnedService([string]$File, [string[]]$Arguments, [string]$Listen
         if (Test-ServiceReady $url) {
             Show-ServiceReadiness (Read-State) $url -Ready
             Write-Output "Log: $($script:Runtime)/service.log"
-            Write-Output 'Running in background. Follow with .\dev.ps1 logs. Stop with .\dev.ps1 stop'
+            Write-Output 'Running in background. Follow with .\service.ps1 logs. Stop with .\service.ps1 stop'
             return
         }
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw 'Readiness timed out; process record and logs retained. Use .\dev.ps1 stop.'
+    throw 'Readiness timed out; process record and logs retained. Use .\service.ps1 stop.'
 }
 
 function Remove-Outputs([string[]]$Names) {

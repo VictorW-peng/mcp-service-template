@@ -13,7 +13,7 @@
 3. [模块结构与开发边界](structure.md)：模块职责、共享资源生命周期、配置和验证边界。
 4. [使用与配置指南](guide.md)：目录、示例工具、环境、鉴权、安装运行、验证和产物。
 5. [工具结果、错误与数据量控制](results.md)：结果元数据、列表完整性、公共错误、输出限制与设备 1.3 迁移。
-6. [Windows 原生脚本](../backend/scripts/windows/README.md)：Windows 下的安装、验证、启停与清理入口（`backend/dev.ps1`）。
+6. [Windows 原生脚本](../backend/scripts/windows/README.md)：Windows 下的安装、验证、启停与清理入口（`backend/service.ps1`）。
 7. [设备巡检示例](../examples/equipment/README.md)：四种数据源的完整业务示例、契约与独立验收。
 
 ## 当前模板基线能力（As-Built）
@@ -28,7 +28,7 @@
 | [调用审计与监控](observability.md) | SDK 终态审计、调用关联、独立鉴权的 Prometheus 指标和跨端验收。 |
 | [访问控制](access.md) | 逐次委托、动态授权、确认、写入证据和按主体隔离的回执。 |
 | 可选 Nacos 注册 | 基于官方 `nacos-sdk-python` 3.2.0 实现工具契约比对与端点注册，默认注册失败降级运行并通过 `/health/readiness` 返回 503。 |
-| 验证与打包 | 统一通过 `bash dev.sh verify` / `.\dev.ps1 verify` 运行测试，Linux 用 `scripts/release.py` 按标签交付源码或镜像。 |
+| 验证与打包 | 统一通过 `bash service.sh verify` / `.\service.ps1 verify` 运行测试，Linux 用 `scripts/release.py` 按标签交付源码或镜像。 |
 | 业务执行控制 | `app.extensions` 提供 `ExecutionPolicy`、`CallRunner`、`BlockingExecutor`、`HttpClient`、`QueryLimits`、`DependencyError` 等公开能力；默认工具仍只有 echo、sum_numbers。 |
 | 可选设备示例 | `examples/equipment/` 用 HTTP、异步 SDK、同步 SDK 和受控查询演示同一读契约以及告警确认与回执；默认不注册、不进入发布包，独立验收入口为 `examples/equipment/verify.py`。 |
 | 共享配置与严格输入 | `BusinessApp.shared_settings_type` 用 `SHARED_` 前缀加载共享配置；`ToolRegistry.tool(strict_input=True)` 在 SDK 预处理前拒绝额外字段，并公开 `additionalProperties=false`。 |

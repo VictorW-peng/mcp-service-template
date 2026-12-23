@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local environment and workspace operations for dev.sh.
+# Local environment and workspace operations for service.sh.
 
 install_dependencies() {
   command -v uv >/dev/null || { echo "uv is required." >&2; exit 1; }
@@ -17,7 +17,7 @@ install_dependencies() {
   elif [ "${1:-}" = --refresh-lock ]; then
     uv lock --config-file "${UV_CONFIG}" --no-python-downloads
   fi
-  test -f uv.lock || { echo "Missing uv.lock; use bash dev.sh install --refresh-lock after dependency changes." >&2; exit 1; }
+  test -f uv.lock || { echo "Missing uv.lock; use bash service.sh install --refresh-lock after dependency changes." >&2; exit 1; }
   REQUIREMENTS_FILE="${RUNTIME_DIR}/requirements.lock.txt"
   uv export --config-file "${UV_CONFIG}" --offline --locked "$groups" --no-python-downloads --no-emit-project \
     --no-header --no-annotate --format requirements.txt --output-file "${REQUIREMENTS_FILE}" --quiet
